@@ -183,7 +183,7 @@ export function PortfolioLeaderboard({ rows }: { rows: PortfolioLeaderRow[] }) {
           {sorted.map((r) => {
             // Same-window-last-year arrows (null → not rendered; e.g. uncovered ranges).
             const occD =
-              r.occPct == null ? null : computeDelta(r.occPct, r.occPctPrevYear, "pct");
+              r.occPct == null ? null : computeDelta(r.occPct, r.occPctPrevYear, "pp");
             const revD =
               r.revenue == null ? null : computeDelta(r.revenue, r.revenuePrevYear, "pct");
             const miD = computeDelta(r.moveIns, r.moveInsPrevYear, "count");
@@ -279,7 +279,7 @@ export function PortfolioLeaderboard({ rows }: { rows: PortfolioLeaderRow[] }) {
                 )}
                 {totals.occPct != null && totals.occPctPrevYear != null ? (
                   <TrendDelta
-                    delta={computeDelta(totals.occPct, totals.occPctPrevYear, "pct")}
+                    delta={computeDelta(totals.occPct, totals.occPctPrevYear, "pp")}
                     divider
                   />
                 ) : null}
