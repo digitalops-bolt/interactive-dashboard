@@ -4,6 +4,16 @@ Internal BigQuery dashboard (Next.js 14 App Router) at dashboard.boltstorage.com
 **Deep context (read on demand, both gitignored/local):** `PROJECT_SUMMARY.md` = architecture,
 every table + relationships, incidents log, ops gotchas. `data_model_doc.md` = raw schemas.
 
+## Data flow (the load-bearing pattern)
+- Each `app/(dashboard)/<route>` server component reads its data from a matching module in
+  `lib/queries/` (`overview`, `portfolio-detail`, `ads-overview`, `unrentable`, `decision-tree`).
+  Those modules build SQL from `lib/metrics.ts` helpers and run it through `cachedQuery()` — page
+  components never call BigQuery directly. Add a page → add its `lib/queries/<route>.ts`.
+- AI narration lives in `lib/ai/` (`briefing.ts`, `decision-tree-overview.ts`); both take
+  already-computed numbers and only narrate (see Reuse rules below).
+- Only API route: `app/api/briefing/route.ts`, secured by `BRIEFING_WEBHOOK_SECRET` (n8n calls it;
+  keep the secret check). No test framework is configured.
+
 ## Metric rules (never deviate)
 - Revenue = net = APPROVED − REFUNDED from `stg.payments_daily`, **always excluding Athens
   (`fac_N6KyhPVbCX3`)** — matches the company's Weekly Revenue Summary.
@@ -15,6 +25,19 @@ every table + relationships, incidents log, ops gotchas. `data_model_doc.md` = r
   (Jan–Apr 2025 are NOT backfillable — 6-facility pilot / partial April).
 - Move-ins exclude `IMPORT` leases. Ads: use `p_ads_CampaignBasicStats` (never `CampaignStats`);
   label→portfolio attribution lives in `lib/ads.ts`. Ads history starts 2025-12-01.
+- **Parking splits occupancy only.** `occupancy_daily.unit_category` is
+  `Large|Medium|Small|Parking` (never null) — filter with the column, not a pricing-group `LIKE`.
+  `payments_daily` and `facility_daily` are facility×day with **no unit-type dimension** (the unit
+  grain dies in staging, and raw `cubby-partner-data` isn't readable by the app's SA), so
+  parking-excluded revenue/moves are impossible without a pipeline change — a measured
+  `leases_enriched` workaround misses `facility_daily` by −3.4%..+17.8%/month. Toggle helpers:
+  `parseParkingSpec`/`parkingPredicate`/`parkingKeyParts` (`lib/metrics.ts`); default is inclusive
+  and `parkingKeyParts` returns `[]` so existing cache keys are unchanged.
+- Decision-tree status: occupancy trend is **snapshot vs snapshot** (latest complete month vs 3
+  earlier), plus an acute-drop watchdog (Sharp ≥8pts, Watch ≥4pts MoM, both needing ≥5 units lost).
+  Magnitude only — **never gate on occupancy level**; a low-occupancy portfolio that's improving is
+  a different story from a high one that's falling. Drawdown-from-peak is reported, not a trigger
+  (slow erosion is what "Declining" is for).
 
 ## Security rules (never deviate)
 - BigQuery/Anthropic/Clerk-secret/PostHog-personal keys are **server-only** — never `NEXT_PUBLIC_`,
