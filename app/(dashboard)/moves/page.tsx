@@ -105,7 +105,7 @@ export default async function MovesPage({
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Moves</h1>
           <p className="text-sm text-muted-foreground">
             Move-ins, move-outs &amp; net rentals per portfolio for {label.toLowerCase()} (excl.

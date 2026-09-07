@@ -9,9 +9,13 @@ import { cn } from "@/lib/utils";
 /**
  * Toggles `?parking=excl`, which filters occupancy to storage units only.
  *
+ * Rendered INSIDE the occupancy KPI card (via KpiCard's `action` slot) rather than in the page
+ * header, because occupancy is the only metric it can affect — payments_daily and facility_daily
+ * are facility-grain with no unit-type dimension, so revenue and move flows always include
+ * parking. Putting it on the card it changes keeps that scope obvious.
+ *
  * The default (include parking) DELETES the param rather than writing it, keeping URLs clean and
  * — because parkingKeyParts() returns [] for the default — leaving existing cache keys untouched.
- * Occupancy is the only metric this affects; revenue and move flows have no unit-type dimension.
  */
 export function ParkingToggle({ excluded }: { excluded: boolean }) {
   const router = useRouter();
@@ -39,16 +43,21 @@ export function ParkingToggle({ excluded }: { excluded: boolean }) {
       role="switch"
       aria-checked={excluded}
       aria-busy={pending}
-      title="Occupancy only — revenue and move-ins have no parking breakdown"
+      aria-label="Exclude parking from unit occupancy"
+      title={
+        excluded
+          ? "Parking excluded — storage units only. Revenue and move-ins always include parking (no unit-type breakdown in that data)."
+          : "Exclude parking spaces from unit occupancy. Affects occupancy only."
+      }
       className={cn(
-        "inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60",
         excluded
           ? "border-primary bg-primary/10 text-foreground"
           : "border-input bg-background text-muted-foreground hover:border-ring hover:bg-accent",
       )}
     >
-      {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-      Exclude parking
+      {pending ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+      {excluded ? "Excl. parking" : "Incl. parking"}
     </button>
   );
 }

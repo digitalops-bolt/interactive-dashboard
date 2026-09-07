@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { computeDelta, type DeltaKind } from "@/lib/format";
@@ -24,7 +25,7 @@ export function KpiCard({
   comparisons,
   higherIsBetter = true,
   breakdown,
-  unavailable,
+  action,
 }: {
   title: string;
   value: string;
@@ -34,55 +35,49 @@ export function KpiCard({
   higherIsBetter?: boolean;
   breakdown?: KpiBreakdown[];
   /**
-   * Marks the metric as not answerable under the current filters: renders an em dash instead of
-   * the value and suppresses the breakdown and comparisons, so a figure computed on a different
-   * basis is never shown as if it matched the filter.
+   * A small control rendered beside the title — for a filter that affects only THIS metric, so
+   * it sits on the card it changes rather than looking page-wide.
    */
-  unavailable?: { reason: string };
+  action?: ReactNode;
 }) {
-  const isUnavailable = Boolean(unavailable);
   return (
     <Card className="p-5">
-      <p className="truncate text-sm font-medium text-muted-foreground">{title}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="truncate text-sm font-medium text-muted-foreground">{title}</p>
+        {action ? <div className="-mt-0.5 shrink-0">{action}</div> : null}
+      </div>
       <p
         className={cn(
           "mt-2 text-2xl font-semibold leading-tight tracking-tight tabular-nums",
-          isUnavailable && "text-muted-foreground/50",
-          !isUnavailable && tone === "positive" && "text-emerald-600 dark:text-emerald-500",
-          !isUnavailable && tone === "negative" && "text-red-600 dark:text-red-500",
+          tone === "positive" && "text-emerald-600 dark:text-emerald-500",
+          tone === "negative" && "text-red-600 dark:text-red-500",
         )}
       >
-        {isUnavailable ? "—" : value}
+        {value}
       </p>
-      {isUnavailable ? (
-        <p className="mt-1.5 text-xs leading-snug text-muted-foreground">{unavailable!.reason}</p>
-      ) : (
-        <>
-          {hint ? <p className="mt-1.5 truncate text-xs text-muted-foreground">{hint}</p> : null}
-          {breakdown && breakdown.length > 0 ? (
-            <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-              {breakdown.map((b) => (
-                <span key={b.label}>
-                  <span className="font-medium tabular-nums text-foreground">{b.value}</span>{" "}
-                  {b.label}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {comparisons && comparisons.length > 0 ? (
-            <div className="mt-2 flex flex-col gap-0.5">
-              {comparisons.map((c) => (
-                <TrendDelta
-                  key={c.label}
-                  delta={computeDelta(c.current, c.baseline, c.kind)}
-                  label={c.label}
-                  higherIsBetter={higherIsBetter}
-                />
-              ))}
-            </div>
-          ) : null}
-        </>
-      )}
+      {hint ? <p className="mt-1.5 truncate text-xs text-muted-foreground">{hint}</p> : null}
+      {breakdown && breakdown.length > 0 ? (
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+          {breakdown.map((b) => (
+            <span key={b.label}>
+              <span className="font-medium tabular-nums text-foreground">{b.value}</span>{" "}
+              {b.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {comparisons && comparisons.length > 0 ? (
+        <div className="mt-2 flex flex-col gap-0.5">
+          {comparisons.map((c) => (
+            <TrendDelta
+              key={c.label}
+              delta={computeDelta(c.current, c.baseline, c.kind)}
+              label={c.label}
+              higherIsBetter={higherIsBetter}
+            />
+          ))}
+        </div>
+      ) : null}
     </Card>
   );
 }

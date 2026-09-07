@@ -18,6 +18,8 @@ export interface OverviewKpis {
   moveIns: number; // over the range, excl. today + IMPORT
   moveOuts: number; // over the range, excl. today
   netRentals: number; // moveIns - moveOuts
+  onlineMoveIns: number; // WEBSITE-sourced move-ins; online + phone = moveIns exactly
+  phoneMoveIns: number; // agent-created move-ins
   occAsOfDate: string | null; // occupancy snapshot date
   prevPeriod: MetricBaseline; // same-length window immediately before
   prevYear: MetricBaseline; // same window one year ago

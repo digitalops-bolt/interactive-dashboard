@@ -99,12 +99,10 @@ export default async function OverviewPage({
     { label: "vs last year", current, baseline: py, kind },
   ];
 
-  // Revenue and move flows come from payments_daily / facility_daily, which are facility×day with
-  // no unit-type dimension — they cannot be split by parking. Blank them rather than show a
-  // parking-inclusive number under a parking-excluded filter.
-  const noSplit = noParking
-    ? { reason: "No parking breakdown in the revenue/moves data" }
-    : undefined;
+  // The parking toggle lives on the occupancy card only. Revenue and move flows come from
+  // payments_daily / facility_daily, which are facility×day with no unit-type dimension, so they
+  // always include parking — the card copy says so rather than blanking real numbers.
+  const inclParkingNote = noParking ? " · incl. parking" : "";
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
@@ -116,10 +114,7 @@ export default async function OverviewPage({
             {kpis.occAsOfDate ? ` · unit occupancy as of ${formatDate(kpis.occAsOfDate)}` : ""}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ParkingToggle excluded={noParking} />
-          <RangeFilter active={range} />
-        </div>
+        <RangeFilter active={range} />
       </header>
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
@@ -127,6 +122,7 @@ export default async function OverviewPage({
           title="Unit occupancy"
           value={formatPercent(kpis.companyOccPct)}
           hint={noParking ? "Latest snapshot · excl. parking" : "Latest snapshot"}
+          action={<ParkingToggle excluded={noParking} />}
           comparisons={cmp(
             kpis.companyOccPct,
             "pp",
@@ -137,8 +133,7 @@ export default async function OverviewPage({
         <KpiCard
           title="Revenue"
           value={formatCurrency(kpis.revenue)}
-          hint={`Net · ${label}`}
-          unavailable={noSplit}
+          hint={`Net · ${label}${inclParkingNote}`}
           comparisons={cmp(
             kpis.revenue,
             "pct",
@@ -149,9 +144,12 @@ export default async function OverviewPage({
         <KpiCard
           title="Move-ins"
           value={formatNumber(kpis.moveIns)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone="positive"
-          unavailable={noSplit}
+          breakdown={[
+            { label: "online", value: formatNumber(kpis.onlineMoveIns) },
+            { label: "phone", value: formatNumber(kpis.phoneMoveIns) },
+          ]}
           comparisons={cmp(
             kpis.moveIns,
             "count",
@@ -162,10 +160,9 @@ export default async function OverviewPage({
         <KpiCard
           title="Move-outs"
           value={formatNumber(kpis.moveOuts)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone="negative"
           higherIsBetter={false}
-          unavailable={noSplit}
           comparisons={cmp(
             kpis.moveOuts,
             "count",
@@ -176,9 +173,8 @@ export default async function OverviewPage({
         <KpiCard
           title="Net rentals"
           value={formatSignedNumber(kpis.netRentals)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone={kpis.netRentals >= 0 ? "positive" : "negative"}
-          unavailable={noSplit}
           comparisons={cmp(
             kpis.netRentals,
             "count",
@@ -195,7 +191,6 @@ export default async function OverviewPage({
               : `${formatNumber(companyRentals)} rentals · ${label}`
           }
           higherIsBetter={false}
-          unavailable={noSplit}
           comparisons={[
             {
               label: ppLabel,
@@ -236,6 +231,9 @@ export default async function OverviewPage({
             {noParking ? " (excl. parking)" : ""} · revenue &amp; flows for {label.toLowerCase()}{" "}
             (excl. today{noParking ? ", always incl. parking" : ""}) · arrows compare to the same
             period last year (blank where last-year data isn&apos;t available yet)
+            {noParking
+              ? " · the parking filter reaches occupancy only — revenue and move flows have no unit-type breakdown"
+              : ""}
           </CardDescription>
         </CardHeader>
         <CardContent>

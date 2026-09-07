@@ -142,11 +142,9 @@ export default async function PortfolioDetailPage({
 
   // Only 22 of 35 portfolios have parking; hide the toggle where it would do nothing.
   const hasParking = categories.some((c) => c.category === "Parking" && (c.total ?? 0) > 0);
-  // Revenue and move flows are facility-grain with no unit-type dimension — they cannot be
-  // split by parking, so blank them rather than imply the filter applied.
-  const noSplit = noParking
-    ? { reason: "No parking breakdown in the revenue/moves data" }
-    : undefined;
+  // The toggle sits on the occupancy card alone. Revenue and move flows are facility-grain with
+  // no unit-type dimension, so they always include parking — say so instead of blanking them.
+  const inclParkingNote = noParking ? " · incl. parking" : "";
 
   const stripPrefix = (f: string) =>
     f.startsWith(`${portfolio} - `) ? f.slice(portfolio.length + 3) : f;
@@ -182,7 +180,6 @@ export default async function PortfolioDetailPage({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <PortfolioPicker portfolios={names} active={portfolio} />
-            {hasParking ? <ParkingToggle excluded={noParking} /> : null}
             <RangeFilter active={range} />
           </div>
         </div>
@@ -193,6 +190,7 @@ export default async function PortfolioDetailPage({
           title="Unit occupancy"
           value={formatPercent(kpis.occPct)}
           hint={noParking ? "Latest snapshot · excl. parking" : "Latest snapshot"}
+          action={hasParking ? <ParkingToggle excluded={noParking} /> : undefined}
           comparisons={cmp(
             kpis.occPct,
             "pp",
@@ -203,8 +201,7 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Revenue"
           value={formatCurrency(kpis.revenue)}
-          hint={`Net · ${label}`}
-          unavailable={noSplit}
+          hint={`Net · ${label}${inclParkingNote}`}
           comparisons={cmp(
             kpis.revenue,
             "pct",
@@ -215,9 +212,8 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Move-ins"
           value={formatNumber(kpis.moveIns)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone="positive"
-          unavailable={noSplit}
           breakdown={[
             { label: "online", value: formatNumber(kpis.onlineMoveIns) },
             { label: "phone", value: formatNumber(kpis.phoneMoveIns) },
@@ -232,10 +228,9 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Move-outs"
           value={formatNumber(kpis.moveOuts)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone="negative"
           higherIsBetter={false}
-          unavailable={noSplit}
           comparisons={cmp(
             kpis.moveOuts,
             "count",
@@ -246,9 +241,8 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Net rentals"
           value={formatSignedNumber(netRentals)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone={netRentals >= 0 ? "positive" : "negative"}
-          unavailable={noSplit}
           comparisons={cmp(
             netRentals,
             "count",

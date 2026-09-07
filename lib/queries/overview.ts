@@ -62,6 +62,8 @@ export async function getOverviewKpis(
     revenue: number | null;
     move_ins: number | null;
     move_outs: number | null;
+    online: number | null;
+    phone: number | null;
     pp_revenue: number | null;
     pp_move_ins: number | null;
     pp_move_outs: number | null;
@@ -79,6 +81,8 @@ export async function getOverviewKpis(
           WHERE ${rangePredicate("payment_date", range)}) AS revenue,
        (SELECT SUM(move_ins) FROM \`${A}.facility_daily\` WHERE ${rangePredicate("date", range)}) AS move_ins,
        (SELECT SUM(move_outs) FROM \`${A}.facility_daily\` WHERE ${rangePredicate("date", range)}) AS move_outs,
+       (SELECT SUM(online_move_ins) FROM \`${A}.facility_daily\` WHERE ${rangePredicate("date", range)}) AS online,
+       (SELECT SUM(phone_move_ins) FROM \`${A}.facility_daily\` WHERE ${rangePredicate("date", range)}) AS phone,
        ${revSub("prevPeriod", ppStart)} AS pp_revenue,
        ${flowSub("move_ins", "prevPeriod", ppStart)} AS pp_move_ins,
        ${flowSub("move_outs", "prevPeriod", ppStart)} AS pp_move_outs,
@@ -93,8 +97,9 @@ export async function getOverviewKpis(
     // the empty result until the 1h revalidate.
     // v3: occupancy SQL gained the optional parking filter. The SQL text is NOT part of the cache
     // key, so this bump is mandatory — without it prod serves parking-inclusive occupancy.
+    // v4: added the online/phone move-in split (new result fields → must not serve a pre-shape row).
     {
-      cacheKey: "overview-kpis-v3",
+      cacheKey: "overview-kpis-v4",
       keyParts: [...rangeKeyParts(range), ...parkingKeyParts(excludeParking)],
       params: rangeParams(range),
     },
@@ -115,6 +120,8 @@ export async function getOverviewKpis(
     moveIns,
     moveOuts,
     netRentals: moveIns - moveOuts,
+    onlineMoveIns: Number(r.online ?? 0),
+    phoneMoveIns: Number(r.phone ?? 0),
     occAsOfDate: r.occ_as_of ?? null,
     prevPeriod: {
       occPct: num(r.pp_occ),

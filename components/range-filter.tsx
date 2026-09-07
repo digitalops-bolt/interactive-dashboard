@@ -78,21 +78,23 @@ export function RangeFilter({ active }: { active: RangeSpec }) {
   }
 
   return (
-    <div ref={ref} className="relative inline-block text-left">
+    // shrink-0: in a flex header next to a long subtitle this used to be squeezed until the
+    // label wrapped onto two lines.
+    <div ref={ref} className="relative inline-block shrink-0 text-left">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-busy={pending}
-        className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium shadow-sm transition-colors hover:bg-muted"
+        className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border bg-background px-3 py-1.5 text-sm font-medium shadow-sm transition-colors hover:bg-muted"
       >
         {pending ? (
-          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
         ) : (
-          <CalendarDays className="h-4 w-4 text-muted-foreground" />
+          <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
         {pending ? "Loading…" : rangeLabel(active)}
-        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
       </button>
 
       {open && (
