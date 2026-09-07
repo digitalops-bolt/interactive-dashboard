@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/card";
 import { KpiCard } from "@/components/kpi-card";
 import { RangeFilter } from "@/components/range-filter";
+import { ParkingToggle } from "@/components/parking-toggle";
 import { PortfolioSelect } from "@/components/portfolio-select";
 import { PortfolioLeaderboard } from "@/components/tables/portfolio-leaderboard";
 import { OccupancyTrendChart } from "@/components/charts/occupancy-trend";
@@ -20,7 +21,7 @@ import {
 import { getBriefing } from "@/lib/ai/briefing";
 import { getAdsByPortfolio, getCompanyRentalConversions } from "@/lib/queries/ads-overview";
 import { getCurrentUser } from "@/lib/current-user";
-import { parseRangeSpec, prevPeriodLabel, rangeLabel } from "@/lib/metrics";
+import { parseParkingSpec, parseRangeSpec, prevPeriodLabel, rangeLabel } from "@/lib/metrics";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { getBriefingPrefs } from "@/lib/briefing-prefs";
 import { getRole, portfolioAccess } from "@/lib/roles";
@@ -48,20 +49,24 @@ export default async function OverviewPage({
     from?: string | string[];
     to?: string | string[];
     portfolio?: string | string[];
+    parking?: string | string[];
   };
 }) {
   const range = parseRangeSpec(searchParams ?? {});
   const label = rangeLabel(range);
+  const noParking = parseParkingSpec(searchParams ?? {});
   const portfolioParam = Array.isArray(searchParams?.portfolio)
     ? searchParams.portfolio[0]
     : searchParams?.portfolio;
   const activePortfolio = portfolioParam || "all";
 
   const [kpis, trend, leaderboard, ads, briefing, user, companyRentals] = await Promise.all([
-    getOverviewKpis(range),
-    getOccupancyTrend(activePortfolio),
-    getPortfolioLeaderboard(range),
+    getOverviewKpis(range, noParking),
+    getOccupancyTrend(activePortfolio, noParking),
+    getPortfolioLeaderboard(range, noParking),
     getAdsByPortfolio(range),
+    // The briefing stays parking-inclusive on purpose: it's cached once per day and shared by
+    // everyone, so following the toggle would split that cache and double Claude calls.
     getBriefing(BRIEFING_RANGE),
     AUTH_ENABLED ? getCurrentUser() : Promise.resolve(null),
     // Rentals-only (PURCHASE) conversions for the Ad-spend card. Defensive catch so a
@@ -94,6 +99,13 @@ export default async function OverviewPage({
     { label: "vs last year", current, baseline: py, kind },
   ];
 
+  // Revenue and move flows come from payments_daily / facility_daily, which are facility×day with
+  // no unit-type dimension — they cannot be split by parking. Blank them rather than show a
+  // parking-inclusive number under a parking-excluded filter.
+  const noSplit = noParking
+    ? { reason: "No parking breakdown in the revenue/moves data" }
+    : undefined;
+
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -104,14 +116,17 @@ export default async function OverviewPage({
             {kpis.occAsOfDate ? ` · unit occupancy as of ${formatDate(kpis.occAsOfDate)}` : ""}
           </p>
         </div>
-        <RangeFilter active={range} />
+        <div className="flex flex-wrap items-center gap-2">
+          <ParkingToggle excluded={noParking} />
+          <RangeFilter active={range} />
+        </div>
       </header>
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <KpiCard
           title="Unit occupancy"
           value={formatPercent(kpis.companyOccPct)}
-          hint="Latest snapshot"
+          hint={noParking ? "Latest snapshot · excl. parking" : "Latest snapshot"}
           comparisons={cmp(
             kpis.companyOccPct,
             "pp",
@@ -123,6 +138,7 @@ export default async function OverviewPage({
           title="Revenue"
           value={formatCurrency(kpis.revenue)}
           hint={`Net · ${label}`}
+          unavailable={noSplit}
           comparisons={cmp(
             kpis.revenue,
             "pct",
@@ -135,6 +151,7 @@ export default async function OverviewPage({
           value={formatNumber(kpis.moveIns)}
           hint={label}
           tone="positive"
+          unavailable={noSplit}
           comparisons={cmp(
             kpis.moveIns,
             "count",
@@ -148,6 +165,7 @@ export default async function OverviewPage({
           hint={label}
           tone="negative"
           higherIsBetter={false}
+          unavailable={noSplit}
           comparisons={cmp(
             kpis.moveOuts,
             "count",
@@ -160,6 +178,7 @@ export default async function OverviewPage({
           value={formatSignedNumber(kpis.netRentals)}
           hint={label}
           tone={kpis.netRentals >= 0 ? "positive" : "negative"}
+          unavailable={noSplit}
           comparisons={cmp(
             kpis.netRentals,
             "count",
@@ -176,6 +195,7 @@ export default async function OverviewPage({
               : `${formatNumber(companyRentals)} rentals · ${label}`
           }
           higherIsBetter={false}
+          unavailable={noSplit}
           comparisons={[
             {
               label: ppLabel,
@@ -198,6 +218,7 @@ export default async function OverviewPage({
             <CardDescription>
               Unit &amp; area occupancy, last 90 days ·{" "}
               {activePortfolio === "all" ? "all portfolios" : activePortfolio}
+              {noParking ? " · excl. parking" : ""}
             </CardDescription>
           </div>
           <PortfolioSelect portfolios={portfolioOptions} active={activePortfolio} />
@@ -211,9 +232,10 @@ export default async function OverviewPage({
         <CardHeader>
           <CardTitle>Portfolio leaderboard</CardTitle>
           <CardDescription>
-            Latest unit occupancy snapshot · revenue &amp; flows for {label.toLowerCase()} (excl. today)
-            · arrows compare to the same period last year (blank where last-year data isn&apos;t
-            available yet)
+            Latest unit occupancy snapshot
+            {noParking ? " (excl. parking)" : ""} · revenue &amp; flows for {label.toLowerCase()}{" "}
+            (excl. today{noParking ? ", always incl. parking" : ""}) · arrows compare to the same
+            period last year (blank where last-year data isn&apos;t available yet)
           </CardDescription>
         </CardHeader>
         <CardContent>

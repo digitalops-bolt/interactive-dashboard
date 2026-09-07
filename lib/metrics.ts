@@ -239,5 +239,40 @@ export function rangeKeyParts(spec: RangeSpec): string[] {
   return spec.kind === "custom" ? ["custom", spec.from, spec.to] : [spec.key];
 }
 
+// ── Parking exclusion ─────────────────────────────────────────────────────────
+// occupancy_daily.unit_category is one of 'Large' | 'Medium' | 'Small' | 'Parking' (never null).
+// Parking is ~5% of units but only ~52% occupied vs ~79% for storage, so it drags company
+// occupancy down ~1.3pts; excluding it answers "how is the *storage* business doing?".
+//
+// OCCUPANCY ONLY. payments_daily and facility_daily are facility×day with no unit-type
+// dimension — the unit grain is destroyed upstream in staging — so revenue and move flows
+// CANNOT be split by parking. Cards for those metrics are marked unavailable instead of
+// silently showing a parking-inclusive number under a parking-excluded filter.
+
+/** URL value that turns the exclusion on. An absent param means "include parking" (default). */
+const PARKING_EXCLUDE = "excl";
+
+/** Parse `?parking=excl` → true. Anything else, including an absent param → false. */
+export function parseParkingSpec(searchParams: { parking?: string | string[] }): boolean {
+  return one(searchParams?.parking) === PARKING_EXCLUDE;
+}
+
+/**
+ * SQL fragment to append inside an occupancy_daily WHERE clause (every call site already has a
+ * preceding `date` condition). Compile-time fixed, never a bound param — only user-supplied
+ * values become @params.
+ */
+export function parkingPredicate(excludeParking: boolean): string {
+  return excludeParking ? "AND unit_category != 'Parking'" : "";
+}
+
+/**
+ * Cache-key fragments. Returns [] for the default so existing cache entries stay byte-identical
+ * on deploy (the same trick rangeParams uses by returning {} for presets).
+ */
+export function parkingKeyParts(excludeParking: boolean): string[] {
+  return excludeParking ? ["nopark"] : [];
+}
+
 /** Bucket label for activity whose facility has no portfolio mapping. */
 export const UNMAPPED_PORTFOLIO = "Unmapped";
