@@ -36,8 +36,8 @@ export default async function DecisionTreePage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Decision Tree</h1>
         <p className="text-sm text-muted-foreground">
-          Last 6 complete months per portfolio — is unit occupancy and revenue growing or
-          declining?
+          Last 6 complete months per portfolio, plus the current month to date — is unit occupancy
+          and revenue growing or declining, and has anything dropped sharply?
         </p>
       </header>
 
@@ -51,8 +51,10 @@ export default async function DecisionTreePage() {
         <CardHeader>
           <CardTitle>Portfolio trends</CardTitle>
           <CardDescription>
-            Toggle the monthly values between unit occupancy and revenue. Trend arrows and status
-            reflect both metrics. Sorted with the portfolios that need attention first.
+            Toggle the monthly values between unit occupancy and revenue. Trend arrows reflect both
+            metrics; status also flags portfolios whose occupancy fell sharply in the last month
+            even while the longer trend still points up. Sorted with the portfolios that need
+            attention first.
           </CardDescription>
         </CardHeader>
         <CardContent>

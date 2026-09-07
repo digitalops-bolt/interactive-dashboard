@@ -40,6 +40,8 @@ function TrendCell({ dir, value }: { dir: Direction; value: number | null }) {
 export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
   const [metric, setMetric] = useState<"occ" | "rev">("occ");
   const months = trends[0]?.months ?? [];
+  // Label of the last complete month, for explaining what a flagged drop is measured against.
+  const priorLabel = months.length >= 2 ? monthLabel(months[months.length - 2].month) : "";
 
   function pick(metricKey: "occ" | "rev") {
     setMetric(metricKey);
@@ -79,6 +81,7 @@ export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
                   {monthLabel(m.month)}
                 </th>
               ))}
+              <th className="px-3 py-2 text-right font-medium">Now</th>
               <th className="px-3 py-2 text-right font-medium">Occ trend</th>
               <th className="px-3 py-2 text-right font-medium">Rev trend</th>
               <th className="px-3 py-2 text-right font-medium">Status</th>
@@ -96,6 +99,14 @@ export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
                     </div>
                   </td>
                 ))}
+                <td className="px-3 py-2 text-right tabular-nums">
+                  <div className="border-l pl-3">{formatPercent(t.currentOccPct)}</div>
+                  <div className="border-l pl-3 text-[11px] text-muted-foreground">
+                    {t.currentNetRentals == null
+                      ? ""
+                      : `net ${formatSignedNumber(t.currentNetRentals)}`}
+                  </div>
+                </td>
                 <td className="px-3 py-2 text-right">
                   <TrendCell dir={t.occTrend} value={t.occChange} />
                 </td>
@@ -111,6 +122,16 @@ export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
                   >
                     {t.status.label}
                   </span>
+                  {(t.status.label === "Sharp drop" || t.status.label === "Watch") &&
+                  t.momDropPts != null ? (
+                    <div className="mt-0.5 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                      {t.momDropPts < 0 ? "−" : "+"}
+                      {Math.abs(t.momDropPts)}% vs {priorLabel}
+                      {t.unitsLostMoM != null && t.unitsLostMoM > 0
+                        ? ` · ${t.unitsLostMoM} units`
+                        : ""}
+                    </div>
+                  ) : null}
                 </td>
               </tr>
             ))}
@@ -118,12 +139,36 @@ export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
         </table>
       </div>
 
-      <p className="text-[11px] text-muted-foreground">
-        Net rentals (move-ins − move-outs) are shown under each month, so you can tell demand from
-        auction/onsite occupancy changes. Trend compares the average of the last 3 months vs the
-        first 3. Occupancy change is a point difference (80%→70% = −10%); revenue change is relative
-        %. Status combines both: Growing (both up), Declining (both down), or a mixed signal.
-      </p>
+      <div className="space-y-1 text-[11px] text-muted-foreground">
+        <p>
+          Net rentals (move-ins − move-outs) are shown under each month, so you can tell demand
+          from auction/onsite occupancy changes. <strong>Now</strong> is the live snapshot for the
+          current, incomplete month — always unit occupancy, since there is no partial-month
+          revenue figure.
+        </p>
+        <p>
+          <strong>Occ trend</strong> compares the latest complete month&apos;s occupancy snapshot
+          against the month three earlier — snapshots, never averaged, so a recent fall shows up
+          instead of being diluted. It is a point difference (80%→70% = −10%).{" "}
+          <strong>Rev trend</strong> compares the average of the last 3 months&apos; revenue vs the
+          first 3, as a relative %.
+        </p>
+        <p>
+          <strong>Status</strong> takes the first rule that matches.{" "}
+          <strong>Sharp drop</strong>: occupancy fell ≥8 points in the last month alone.{" "}
+          <strong>Declining</strong>: occupancy and revenue both trending down.{" "}
+          <strong>Watch</strong>: a ≥4 point fall in the last month. Otherwise{" "}
+          <strong>Growing</strong> (both up), a mixed signal, or <strong>Stable</strong>. The drop
+          rules catch the acute monthly fall the 3-month trend can&apos;t see; slow erosion shows
+          up as Declining instead.
+        </p>
+        <p>
+          Both drop rules also require at least 5 occupied units lost, so small portfolios
+          don&apos;t flag on a one- or two-unit move. There is deliberately no occupancy-level
+          cut-off — a low-occupancy portfolio that is improving is a different story from a
+          high-occupancy one that is falling, and each portfolio has its own baseline.
+        </p>
+      </div>
     </div>
   );
 }

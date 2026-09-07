@@ -6,9 +6,24 @@ const S = "cubbyboltdata.stg";
 export type Direction = "up" | "down" | "flat";
 export type StatusTone = "green" | "red" | "amber" | "neutral";
 
+/**
+ * Narrowed on purpose: this used to be `string`, so adding a status compiled fine while
+ * silently missing STATUS_ORDER (sorting it as "Stable"), the badge colour maps, and the AI
+ * narration's NEEDS_ACTION set. Keep it a union so tsc points at every site.
+ */
+export type StatusLabel =
+  | "Sharp drop"
+  | "Declining"
+  | "Watch"
+  | "Filling at lower rates"
+  | "Higher rate, fewer units"
+  | "Stable"
+  | "Growing";
+
 export interface MonthPoint {
   month: string; // 'YYYY-MM'
   occPct: number | null; // unit occupancy %, end-of-month snapshot
+  occupied: number | null; // occupied units at that snapshot (drives the noise guard)
   revenue: number | null; // net revenue for the month
   netRentals: number | null; // move-ins − move-outs for the month
   moveOuts: number | null; // move-outs for the month (used by the AI overview)
@@ -17,25 +32,55 @@ export interface MonthPoint {
 export interface PortfolioTrend {
   portfolio: string;
   months: MonthPoint[]; // chronological, up to 6 complete months
-  occChange: number | null; // point difference (avg last 3 − avg first 3), shown with %
+  occChange: number | null; // point difference, latest complete month vs 3 months earlier
   revChange: number | null; // relative % (avg last 3 vs avg first 3)
   occTrend: Direction;
   revTrend: Direction;
-  status: { label: string; tone: StatusTone };
+  // Recency signals. All three are point differences, so they're directly comparable.
+  momDropPts: number | null; // latest month − prior month (negative = fell)
+  drawdownPts: number | null; // latest month − best month in the window
+  unitsLostMoM: number | null; // occupied units lost vs prior month (positive = lost)
+  unitsLostPeak: number | null; // occupied units lost vs the peak month
+  // Live figures for the current, partial month (the 6-month window excludes it).
+  currentOccPct: number | null;
+  currentNetRentals: number | null;
+  status: { label: StatusLabel; tone: StatusTone };
 }
 
 // Trend thresholds. Occupancy in points (shown with %); revenue in relative %.
-const OCC_FLAT = 1.5;
-const REV_FLAT = 3;
+// Exported so the AI overview's "low-growth Stable" filter uses these values rather than
+// re-hardcoding them.
+export const OCC_FLAT = 1.5;
+export const REV_FLAT = 3;
+
+// Drop watchdog — for the ACUTE month-over-month fall the 3-month trend cannot see. Slow
+// erosion is already the trend's job (a portfolio bleeding a few points a month ends up
+// "Declining"), so drawdown-from-peak is reported but deliberately does NOT set the status:
+// tested against live data it labelled portfolios that had merely drifted below an old peak
+// as "Sharp drop" while their last month barely moved.
+//
+// Deliberately NO absolute-occupancy gate: a level floor (e.g. "below 85%") misjudges
+// low-occupancy portfolios that are improving, and every portfolio has its own baseline — so
+// these are magnitude-of-change only. Calibrated against 508 portfolio-months since 2025-05,
+// where the typical monthly swing is ±2.5pts: a ≥5pt drop occurs in 5.3% of months, ≥8pt in 2.2%.
+const SHARP_MOM_PTS = -8;
+const WATCH_MOM_PTS = -4;
+/**
+ * Noise guard: the drop must also move real units. Small portfolios swing wildly in percentage
+ * terms (Pittsburgh has 67 units, so one unit is 1.5pts) and would otherwise flag constantly.
+ * This scales with portfolio size rather than gating on occupancy level.
+ */
+const MIN_UNITS_LOST = 5;
 
 function avg(xs: (number | null)[]): number | null {
   const v = xs.filter((x): x is number => x != null);
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
 
-function occDir(firstAvg: number | null, lastAvg: number | null): Direction {
-  if (firstAvg == null || lastAvg == null) return "flat";
-  const d = lastAvg - firstAvg;
+/** Point difference between two occupancy snapshots — never an average (house rule). */
+function occDir(from: number | null, to: number | null): Direction {
+  if (from == null || to == null) return "flat";
+  const d = to - from;
   return d > OCC_FLAT ? "up" : d < -OCC_FLAT ? "down" : "flat";
 }
 
@@ -45,7 +90,7 @@ function revDir(firstAvg: number | null, lastAvg: number | null): Direction {
   return r > REV_FLAT ? "up" : r < -REV_FLAT ? "down" : "flat";
 }
 
-function statusFor(occ: Direction, rev: Direction): { label: string; tone: StatusTone } {
+function trendStatus(occ: Direction, rev: Direction): { label: StatusLabel; tone: StatusTone } {
   if (occ === "up" && rev === "up") return { label: "Growing", tone: "green" };
   if (occ === "down" && rev === "down") return { label: "Declining", tone: "red" };
   if (occ === "up" && rev === "down") return { label: "Filling at lower rates", tone: "amber" };
@@ -53,28 +98,58 @@ function statusFor(occ: Direction, rev: Direction): { label: string; tone: Statu
   return { label: "Stable", tone: "neutral" };
 }
 
-const STATUS_ORDER: Record<string, number> = {
-  Declining: 0,
-  "Higher rate, fewer units": 1,
-  "Filling at lower rates": 1,
-  Stable: 2,
-  Growing: 3,
+/**
+ * First match wins. The watchdog outranks the 3-month trend because an acute fall is the more
+ * actionable fact — and because averaging used to bury it: a portfolio could shed 13 points in
+ * a month and still read "Growing" while the trailing-3-month mean rose.
+ *
+ * Note the "Growing requires no recent drop" rule is handled by precedence itself: any drop
+ * material enough to disqualify growth already claims the row as Watch or Sharp drop.
+ */
+function statusFor(
+  occ: Direction,
+  rev: Direction,
+  mom: number | null,
+  unitsMoM: number | null,
+): { label: StatusLabel; tone: StatusTone } {
+  const momFired = (t: number) => mom != null && mom <= t && (unitsMoM ?? 0) >= MIN_UNITS_LOST;
+
+  if (momFired(SHARP_MOM_PTS)) return { label: "Sharp drop", tone: "red" };
+  const trend = trendStatus(occ, rev);
+  if (trend.label === "Declining") return trend;
+  if (momFired(WATCH_MOM_PTS)) return { label: "Watch", tone: "amber" };
+  return trend;
+}
+
+const STATUS_ORDER: Record<StatusLabel, number> = {
+  "Sharp drop": 0,
+  Declining: 1,
+  Watch: 2,
+  "Higher rate, fewer units": 3,
+  "Filling at lower rates": 3,
+  Stable: 4,
+  Growing: 5,
 };
 
 /**
  * Per-portfolio last-6-complete-months trend of unit occupancy (end-of-month snapshot) and
  * net revenue, plus a deterministic "decision tree" status from the occupancy×revenue
- * direction. Athens is already excluded upstream in both source tables.
+ * direction and the recent-drop watchdog. Athens is already excluded upstream in both
+ * source tables.
  */
 export async function getPortfolioTrends(): Promise<PortfolioTrend[]> {
-  const rows = await cachedQuery<{
-    mo: string;
-    portfolio: string;
-    occ_pct: number | null;
-    revenue: number | null;
-    net: number | null;
-    move_outs: number | null;
-  }>(
+  const monthKey = new Date().toISOString().slice(0, 7);
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const [rows, currentRows] = await Promise.all([
+    cachedQuery<{
+      mo: string;
+      portfolio: string;
+      occ_pct: number | null;
+      occupied: number | null;
+      revenue: number | null;
+      net: number | null;
+      move_outs: number | null;
+    }>(
     `WITH bounds AS (
        SELECT DATE_SUB(DATE_TRUNC(CURRENT_DATE(), MONTH), INTERVAL 6 MONTH) AS lo,
               DATE_TRUNC(CURRENT_DATE(), MONTH) AS hi
@@ -87,9 +162,11 @@ export async function getPortfolioTrends(): Promise<PortfolioTrend[]> {
      ),
      occ AS (
        SELECT FORMAT_DATE('%Y-%m', o.date) AS mo, o.portfolio_name AS portfolio,
-              ROUND(SUM(o.occupied_units) / SUM(o.total_units) * 100, 1) AS occ_pct
+              ROUND(SUM(o.occupied_units) / SUM(o.total_units) * 100, 1) AS occ_pct,
+              SUM(o.occupied_units) AS occupied
        FROM \`${A}.occupancy_daily\` o
        JOIN month_ends me ON o.date = me.end_date
+       WHERE o.portfolio_name IS NOT NULL
        GROUP BY mo, portfolio
      ),
      rev AS (
@@ -108,74 +185,167 @@ export async function getPortfolioTrends(): Promise<PortfolioTrend[]> {
      )
      SELECT COALESCE(occ.mo, rev.mo, moves.mo) AS mo,
             COALESCE(occ.portfolio, rev.portfolio, moves.portfolio) AS portfolio,
-            occ.occ_pct, rev.revenue, moves.net, moves.move_outs
+            occ.occ_pct, occ.occupied, rev.revenue, moves.net, moves.move_outs
      FROM occ
      FULL OUTER JOIN rev ON occ.mo = rev.mo AND occ.portfolio = rev.portfolio
      FULL OUTER JOIN moves
        ON COALESCE(occ.mo, rev.mo) = moves.mo
       AND COALESCE(occ.portfolio, rev.portfolio) = moves.portfolio
      ORDER BY portfolio, mo`,
-    {
-      cacheKey: "decision-tree-trends",
-      keyParts: [new Date().toISOString().slice(0, 7)],
-      revalidate: 21_600,
-    },
+      {
+        // v2: added occupied_units (noise guard) and the NOT NULL portfolio filter.
+        cacheKey: "decision-tree-trends-v2",
+        keyParts: [monthKey],
+        revalidate: 21_600,
+      },
+    ),
+    // The 6-month window is complete months only, so the current partial month is invisible to
+    // it. These two live figures show whether a drop is still running or already recovering.
+    cachedQuery<{ portfolio: string; occ_pct: number | null; net: number | null }>(
+      `WITH cur AS (
+         SELECT portfolio_name AS portfolio,
+                ROUND(SUM(occupied_units) / SUM(total_units) * 100, 1) AS occ_pct
+         FROM \`${A}.occupancy_daily\`
+         WHERE date = (SELECT MAX(date) FROM \`${A}.occupancy_daily\`)
+           AND portfolio_name IS NOT NULL
+         GROUP BY portfolio
+       ),
+       mtd AS (
+         SELECT portfolio AS portfolio, SUM(move_ins) - SUM(move_outs) AS net
+         FROM \`${A}.facility_daily\`
+         WHERE portfolio IS NOT NULL
+           AND date >= DATE_TRUNC(CURRENT_DATE(), MONTH)
+           AND date < CURRENT_DATE()
+         GROUP BY portfolio
+       )
+       SELECT COALESCE(cur.portfolio, mtd.portfolio) AS portfolio, cur.occ_pct, mtd.net
+       FROM cur
+       FULL OUTER JOIN mtd ON cur.portfolio = mtd.portfolio`,
+      {
+        cacheKey: "decision-tree-current",
+        keyParts: [dayKey],
+        revalidate: 21_600,
+      },
+    ),
+  ]);
+  const currentByPortfolio = new Map(
+    currentRows.map((r) => [
+      r.portfolio,
+      {
+        occPct: r.occ_pct == null ? null : Number(r.occ_pct),
+        net: r.net == null ? null : Number(r.net),
+      },
+    ]),
   );
 
   // The 6 chronological month labels present in the data.
   const months = Array.from(new Set(rows.map((r) => r.mo))).sort().slice(-6);
   const byPortfolio = new Map<
     string,
-    Map<string, { occPct: number | null; revenue: number | null; netRentals: number | null; moveOuts: number | null }>
+    Map<
+      string,
+      {
+        occPct: number | null;
+        occupied: number | null;
+        revenue: number | null;
+        netRentals: number | null;
+        moveOuts: number | null;
+      }
+    >
   >();
   for (const r of rows) {
     if (!byPortfolio.has(r.portfolio)) byPortfolio.set(r.portfolio, new Map());
     byPortfolio.get(r.portfolio)!.set(r.mo, {
       occPct: r.occ_pct == null ? null : Number(r.occ_pct),
+      occupied: r.occupied == null ? null : Number(r.occupied),
       revenue: r.revenue == null ? null : Number(r.revenue),
       netRentals: r.net == null ? null : Number(r.net),
       moveOuts: r.move_outs == null ? null : Number(r.move_outs),
     });
   }
 
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+
   const trends: PortfolioTrend[] = [];
   for (const [portfolio, monthMap] of byPortfolio) {
     const series: MonthPoint[] = months.map((m) => ({
       month: m,
       occPct: monthMap.get(m)?.occPct ?? null,
+      occupied: monthMap.get(m)?.occupied ?? null,
       revenue: monthMap.get(m)?.revenue ?? null,
       netRentals: monthMap.get(m)?.netRentals ?? null,
       moveOuts: monthMap.get(m)?.moveOuts ?? null,
     }));
-    const firstHalf = series.slice(0, 3);
-    const lastHalf = series.slice(-3);
-    const occFirst = avg(firstHalf.map((p) => p.occPct));
-    const occLast = avg(lastHalf.map((p) => p.occPct));
-    const revFirst = avg(firstHalf.map((p) => p.revenue));
-    const revLast = avg(lastHalf.map((p) => p.revenue));
-    const occTrend = occDir(occFirst, occLast);
+
+    // Occupancy trend is snapshot-vs-snapshot: the latest complete month against the month
+    // three earlier. Averaging three snapshots (the old basis) both broke the house rule that
+    // occupancy is never averaged and let a single collapsing month hide behind two good ones.
+    const latest = series[series.length - 1];
+    const threeEarlier = series[series.length - 4];
+    const prior = series[series.length - 2];
+    const occTrend = occDir(threeEarlier?.occPct ?? null, latest?.occPct ?? null);
+
+    // Revenue is a monthly flow, where averaging is legitimate — left on its original basis.
+    const revFirst = avg(series.slice(0, 3).map((p) => p.revenue));
+    const revLast = avg(series.slice(-3).map((p) => p.revenue));
     const revTrend = revDir(revFirst, revLast);
+
+    // Recency signals. A null latest snapshot means a stalled feed: leave them null so a dead
+    // portfolio can't score as growing on the months it still has.
+    const latestOcc = latest?.occPct ?? null;
+    const momDropPts =
+      latestOcc != null && prior?.occPct != null ? round1(latestOcc - prior.occPct) : null;
+    const occValues = series.map((p) => p.occPct).filter((v): v is number => v != null);
+    const peak = occValues.length ? Math.max(...occValues) : null;
+    const drawdownPts = latestOcc != null && peak != null ? round1(latestOcc - peak) : null;
+
+    const latestUnits = latest?.occupied ?? null;
+    const unitsLostMoM =
+      latestUnits != null && prior?.occupied != null ? prior.occupied - latestUnits : null;
+    const peakMonth = series.reduce<MonthPoint | null>(
+      (best, p) => (p.occPct != null && (best == null || p.occPct > best.occPct!) ? p : best),
+      null,
+    );
+    const unitsLostPeak =
+      latestUnits != null && peakMonth?.occupied != null
+        ? peakMonth.occupied - latestUnits
+        : null;
+
+    const current = currentByPortfolio.get(portfolio);
+
     trends.push({
       portfolio,
       months: series,
       occChange:
-        occFirst != null && occLast != null ? Math.round((occLast - occFirst) * 10) / 10 : null,
+        latestOcc != null && threeEarlier?.occPct != null
+          ? round1(latestOcc - threeEarlier.occPct)
+          : null,
       revChange:
         revFirst != null && revLast != null && revFirst !== 0
           ? Math.round((revLast / revFirst - 1) * 100)
           : null,
       occTrend,
       revTrend,
-      status: statusFor(occTrend, revTrend),
+      momDropPts,
+      drawdownPts,
+      unitsLostMoM,
+      unitsLostPeak,
+      currentOccPct: current?.occPct ?? null,
+      currentNetRentals: current?.net ?? null,
+      status: statusFor(occTrend, revTrend, momDropPts, unitsLostMoM),
     });
   }
 
-  // Surface problems first: Declining → mixed → Stable → Growing, then by occupancy change asc.
+  // Surface problems first: Sharp drop → Declining → Watch → mixed → Stable → Growing. Within
+  // a status, worst first by the most negative point movement (all three are point diffs, so
+  // they're directly comparable).
+  const severity = (t: PortfolioTrend) =>
+    Math.min(t.momDropPts ?? 0, t.drawdownPts ?? 0, t.occChange ?? 0);
   return trends.sort((a, b) => {
-    const sa = STATUS_ORDER[a.status.label] ?? 2;
-    const sb = STATUS_ORDER[b.status.label] ?? 2;
+    const sa = STATUS_ORDER[a.status.label];
+    const sb = STATUS_ORDER[b.status.label];
     if (sa !== sb) return sa - sb;
-    return (a.occChange ?? 0) - (b.occChange ?? 0);
+    return severity(a) - severity(b);
   });
 }
 
