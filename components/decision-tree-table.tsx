@@ -53,6 +53,13 @@ export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
       ? formatPercent(p.occPct)
       : formatCurrency(p.revenue, { compact: true });
 
+  // The "Now" cell follows the same toggle. Occupancy is a live snapshot and so is directly
+  // comparable to the month columns; revenue is month-TO-DATE and will read low against them.
+  const nowValue = (t: PortfolioTrend) =>
+    metric === "occ"
+      ? formatPercent(t.currentOccPct)
+      : formatCurrency(t.currentRevenue, { compact: true });
+
   return (
     <div className="space-y-3">
       <div className="inline-flex rounded-md border p-0.5 text-sm">
@@ -100,7 +107,7 @@ export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
                   </td>
                 ))}
                 <td className="px-3 py-2 text-right tabular-nums">
-                  <div className="border-l pl-3">{formatPercent(t.currentOccPct)}</div>
+                  <div className="border-l pl-3">{nowValue(t)}</div>
                   <div className="border-l pl-3 text-[11px] text-muted-foreground">
                     {t.currentNetRentals == null
                       ? ""
@@ -142,9 +149,10 @@ export function DecisionTreeTable({ trends }: { trends: PortfolioTrend[] }) {
       <div className="space-y-1 text-[11px] text-muted-foreground">
         <p>
           Net rentals (move-ins − move-outs) are shown under each month, so you can tell demand
-          from auction/onsite occupancy changes. <strong>Now</strong> is the live snapshot for the
-          current, incomplete month — always unit occupancy, since there is no partial-month
-          revenue figure.
+          from auction/onsite occupancy changes. <strong>Now</strong> covers the current,
+          incomplete month and follows the toggle above: on occupancy it is a live snapshot,
+          directly comparable to the month columns; on revenue it is <em>month-to-date</em>, so it
+          will read low against the full months beside it.
         </p>
         <p>
           <strong>Occ trend</strong> compares the latest complete month&apos;s occupancy snapshot

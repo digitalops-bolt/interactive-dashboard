@@ -42,7 +42,9 @@ export interface PortfolioTrend {
   unitsLostMoM: number | null; // occupied units lost vs prior month (positive = lost)
   unitsLostPeak: number | null; // occupied units lost vs the peak month
   // Live figures for the current, partial month (the 6-month window excludes it).
+  // currentRevenue is month-to-date, so it is NOT comparable to the full-month columns.
   currentOccPct: number | null;
+  currentRevenue: number | null;
   currentNetRentals: number | null;
   status: { label: StatusLabel; tone: StatusTone };
 }
@@ -201,7 +203,12 @@ export async function getPortfolioTrends(): Promise<PortfolioTrend[]> {
     ),
     // The 6-month window is complete months only, so the current partial month is invisible to
     // it. These two live figures show whether a drop is still running or already recovering.
-    cachedQuery<{ portfolio: string; occ_pct: number | null; net: number | null }>(
+    cachedQuery<{
+      portfolio: string;
+      occ_pct: number | null;
+      revenue: number | null;
+      net: number | null;
+    }>(
       `WITH cur AS (
          SELECT portfolio_name AS portfolio,
                 ROUND(SUM(occupied_units) / SUM(total_units) * 100, 1) AS occ_pct
@@ -217,12 +224,23 @@ export async function getPortfolioTrends(): Promise<PortfolioTrend[]> {
            AND date >= DATE_TRUNC(CURRENT_DATE(), MONTH)
            AND date < CURRENT_DATE()
          GROUP BY portfolio
+       ),
+       mtd_rev AS (
+         SELECT portfolio AS portfolio, CAST(SUM(net_revenue) AS FLOAT64) AS revenue
+         FROM \`${S}.payments_daily\`
+         WHERE portfolio IS NOT NULL
+           AND payment_date >= DATE_TRUNC(CURRENT_DATE(), MONTH)
+           AND payment_date < CURRENT_DATE()
+         GROUP BY portfolio
        )
-       SELECT COALESCE(cur.portfolio, mtd.portfolio) AS portfolio, cur.occ_pct, mtd.net
+       SELECT COALESCE(cur.portfolio, mtd.portfolio, mtd_rev.portfolio) AS portfolio,
+              cur.occ_pct, mtd.net, mtd_rev.revenue
        FROM cur
-       FULL OUTER JOIN mtd ON cur.portfolio = mtd.portfolio`,
+       FULL OUTER JOIN mtd ON cur.portfolio = mtd.portfolio
+       FULL OUTER JOIN mtd_rev ON COALESCE(cur.portfolio, mtd.portfolio) = mtd_rev.portfolio`,
       {
-        cacheKey: "decision-tree-current",
+        // v2: added month-to-date revenue so the "Now" column can follow the metric toggle.
+        cacheKey: "decision-tree-current-v2",
         keyParts: [dayKey],
         revalidate: 21_600,
       },
@@ -233,6 +251,7 @@ export async function getPortfolioTrends(): Promise<PortfolioTrend[]> {
       r.portfolio,
       {
         occPct: r.occ_pct == null ? null : Number(r.occ_pct),
+        revenue: r.revenue == null ? null : Number(r.revenue),
         net: r.net == null ? null : Number(r.net),
       },
     ]),
@@ -331,6 +350,7 @@ export async function getPortfolioTrends(): Promise<PortfolioTrend[]> {
       unitsLostMoM,
       unitsLostPeak,
       currentOccPct: current?.occPct ?? null,
+      currentRevenue: current?.revenue ?? null,
       currentNetRentals: current?.net ?? null,
       status: statusFor(occTrend, revTrend, momDropPts, unitsLostMoM),
     });
