@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { Loader2 } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
@@ -35,29 +35,50 @@ export function ParkingToggle({ excluded }: { excluded: boolean }) {
     });
   }
 
+  // Lives in KpiCard's `control` slot — its own full-width row, so the caption fits. Beside the
+  // card title there was only ~86px and both title and caption truncated.
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      disabled={pending}
-      role="switch"
-      aria-checked={excluded}
-      aria-busy={pending}
-      aria-label="Exclude parking from unit occupancy"
-      title={
-        excluded
-          ? "Parking excluded — storage units only. Revenue and move-ins always include parking (no unit-type breakdown in that data)."
-          : "Exclude parking spaces from unit occupancy. Affects occupancy only."
-      }
-      className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60",
-        excluded
-          ? "border-primary bg-primary/10 text-foreground"
-          : "border-input bg-background text-muted-foreground hover:border-ring hover:bg-accent",
-      )}
-    >
-      {pending ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-      {excluded ? "Excl. parking" : "Incl. parking"}
-    </button>
+    <div className="flex flex-col items-start gap-1">
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={pending}
+        role="switch"
+        aria-checked={excluded}
+        aria-busy={pending}
+        aria-label="Exclude parking from unit occupancy"
+        title={
+          excluded
+            ? "Parking excluded — storage units only. Revenue and move-ins always include parking (their source data has no unit-type breakdown)."
+            : "Exclude parking spaces from unit occupancy. Affects occupancy only."
+        }
+        className={cn(
+          "relative h-5 w-9 shrink-0 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:opacity-60",
+          excluded ? "bg-emerald-500" : "bg-input dark:bg-muted",
+        )}
+      >
+        {/* Check appears in the space the knob vacates, as on a native iOS-style switch. */}
+        <Check
+          className={cn(
+            "absolute left-1 top-1 h-3 w-3 text-white transition-opacity",
+            excluded && !pending ? "opacity-100" : "opacity-0",
+          )}
+          strokeWidth={3}
+        />
+        <span
+          className={cn(
+            "absolute top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-white shadow-sm transition-transform",
+            excluded ? "translate-x-[18px]" : "translate-x-0.5",
+          )}
+        >
+          {pending ? (
+            <Loader2 className="h-2.5 w-2.5 animate-spin text-muted-foreground" />
+          ) : null}
+        </span>
+      </button>
+      <span className="whitespace-nowrap text-[10px] leading-none text-muted-foreground">
+        {excluded ? "excl. parking" : "incl. parking"}
+      </span>
+    </div>
   );
 }

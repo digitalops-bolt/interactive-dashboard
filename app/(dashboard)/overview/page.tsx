@@ -121,8 +121,8 @@ export default async function OverviewPage({
         <KpiCard
           title="Unit occupancy"
           value={formatPercent(kpis.companyOccPct)}
-          hint={noParking ? "Latest snapshot · excl. parking" : "Latest snapshot"}
-          action={<ParkingToggle excluded={noParking} />}
+          hint="Latest snapshot"
+          control={<ParkingToggle excluded={noParking} />}
           comparisons={cmp(
             kpis.companyOccPct,
             "pp",

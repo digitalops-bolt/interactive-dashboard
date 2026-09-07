@@ -189,8 +189,8 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Unit occupancy"
           value={formatPercent(kpis.occPct)}
-          hint={noParking ? "Latest snapshot · excl. parking" : "Latest snapshot"}
-          action={hasParking ? <ParkingToggle excluded={noParking} /> : undefined}
+          hint="Latest snapshot"
+          control={hasParking ? <ParkingToggle excluded={noParking} /> : undefined}
           comparisons={cmp(
             kpis.occPct,
             "pp",

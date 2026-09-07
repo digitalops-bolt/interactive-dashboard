@@ -25,7 +25,7 @@ export function KpiCard({
   comparisons,
   higherIsBetter = true,
   breakdown,
-  action,
+  control,
 }: {
   title: string;
   value: string;
@@ -35,17 +35,15 @@ export function KpiCard({
   higherIsBetter?: boolean;
   breakdown?: KpiBreakdown[];
   /**
-   * A small control rendered beside the title — for a filter that affects only THIS metric, so
-   * it sits on the card it changes rather than looking page-wide.
+   * A small control for a filter that affects only THIS metric, so it sits on the card it
+   * changes rather than looking page-wide. Gets its own full-width row below the hint — beside
+   * the title it squeezed the 6-column cards until "Unit occupancy" truncated to "U…".
    */
-  action?: ReactNode;
+  control?: ReactNode;
 }) {
   return (
     <Card className="p-5">
-      <div className="flex items-start justify-between gap-2">
-        <p className="truncate text-sm font-medium text-muted-foreground">{title}</p>
-        {action ? <div className="-mt-0.5 shrink-0">{action}</div> : null}
-      </div>
+      <p className="truncate text-sm font-medium text-muted-foreground">{title}</p>
       <p
         className={cn(
           "mt-2 text-2xl font-semibold leading-tight tracking-tight tabular-nums",
@@ -66,6 +64,7 @@ export function KpiCard({
           ))}
         </div>
       ) : null}
+      {control ? <div className="mt-2">{control}</div> : null}
       {comparisons && comparisons.length > 0 ? (
         <div className="mt-2 flex flex-col gap-0.5">
           {comparisons.map((c) => (
