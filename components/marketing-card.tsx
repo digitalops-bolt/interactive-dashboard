@@ -63,8 +63,13 @@ export function MarketingCard({
     [actions],
   );
 
-  // Default: every action selected (the whole picture).
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(allNames));
+  // Default: real rentals only (PURCHASE), matching the Overview ad card — counting phone-call
+  // leads alongside rentals overstates what the spend actually bought. Falls back to every
+  // action when there are no PURCHASE rows (getConversionsByAction returns [] on an ads
+  // permission error, which would otherwise render 0 conversions and a "—" CPA).
+  const [selected, setSelected] = useState<Set<string>>(() =>
+    purchaseNames.length > 0 ? new Set(purchaseNames) : new Set(allNames),
+  );
 
   function toggle(name: string) {
     track("conversion_filter_changed", { action: name });
