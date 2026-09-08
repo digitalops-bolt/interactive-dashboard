@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import posthog from "posthog-js";
 import { useUser } from "@clerk/nextjs";
 import { AUTH_ENABLED } from "@/lib/auth";
+import { flushQueuedEvents } from "@/lib/analytics";
 
 const KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
 const HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com";
@@ -30,6 +31,9 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       // could ship revenue/occupancy figures to PostHog. We send only explicit events.
       autocapture: false,
       disable_session_recording: true,
+      // Effects run bottom-up, so descendants' mount-time track() calls happen before this
+      // init. They're buffered in lib/analytics.ts; drain them as soon as we're ready.
+      loaded: flushQueuedEvents,
     });
   }, []);
 

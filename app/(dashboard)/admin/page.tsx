@@ -330,12 +330,13 @@ export default async function AdminPage({
                       <TableRow>
                         <TableHead>Most-visited tab</TableHead>
                         <TableHead className="text-right">Views</TableHead>
+                        <TableHead className="text-right">People</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {usage.topPages.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={2} className="text-muted-foreground">
+                          <TableCell colSpan={3} className="text-muted-foreground">
                             No pageviews yet.
                           </TableCell>
                         </TableRow>
@@ -345,6 +346,9 @@ export default async function AdminPage({
                             <TableCell className="font-medium">{p.path}</TableCell>
                             <TableCell className="text-right tabular-nums">
                               {formatNumber(p.views)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums text-muted-foreground">
+                              {formatNumber(p.people)}
                             </TableCell>
                           </TableRow>
                         ))
@@ -358,12 +362,13 @@ export default async function AdminPage({
                       <TableRow>
                         <TableHead>Top interaction</TableHead>
                         <TableHead className="text-right">Count</TableHead>
+                        <TableHead className="text-right">People</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {usage.topEvents.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={2} className="text-muted-foreground">
+                          <TableCell colSpan={3} className="text-muted-foreground">
                             No events yet.
                           </TableCell>
                         </TableRow>
@@ -373,6 +378,9 @@ export default async function AdminPage({
                             <TableCell className="font-medium">{e.event}</TableCell>
                             <TableCell className="text-right tabular-nums">
                               {formatNumber(e.count)}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums text-muted-foreground">
+                              {formatNumber(e.people)}
                             </TableCell>
                           </TableRow>
                         ))
