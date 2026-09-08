@@ -5,6 +5,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -242,6 +243,20 @@ export function MarketingCard({
               );
             })}
           </TableBody>
+          <TableFooter>
+            <TableRow>
+              <TableCell className="font-semibold">Total</TableCell>
+              <TableCell className="text-right font-semibold tabular-nums">
+                {formatCurrency(totalSpend, { compact: true })}
+              </TableCell>
+              <TableCell className="text-right font-semibold tabular-nums">
+                {formatNumber(totalConversions)}
+              </TableCell>
+              <TableCell className="text-right font-semibold tabular-nums">
+                {totalConversions > 0 ? formatCurrency(totalSpend / totalConversions) : "—"}
+              </TableCell>
+            </TableRow>
+          </TableFooter>
         </Table>
       </div>
     </div>
