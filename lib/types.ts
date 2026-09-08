@@ -18,6 +18,8 @@ export interface OverviewKpis {
   moveIns: number; // over the range, excl. today + IMPORT
   moveOuts: number; // over the range, excl. today
   netRentals: number; // moveIns - moveOuts
+  onlineMoveIns: number; // WEBSITE-sourced move-ins; online + phone = moveIns exactly
+  phoneMoveIns: number; // agent-created move-ins
   occAsOfDate: string | null; // occupancy snapshot date
   prevPeriod: MetricBaseline; // same-length window immediately before
   prevYear: MetricBaseline; // same window one year ago
@@ -86,10 +88,15 @@ export interface PortfolioLeaderRow {
   revenuePrevYear: number | null;
   netRentalsPrevYear: number | null;
   moveInsPrevYear: number | null;
+  moveOutsPrevYear: number | null;
   // Year-ago unit counts (for the weighted company occupancy total in the footer).
   occupiedUnitsPrevYear: number | null;
   totalUnitsPrevYear: number | null;
-  // Prior-period (month-over-month) baselines for the briefing's best/worst deltas.
+  // Prior-period (month-over-month) baselines for the briefing's best/worst deltas and the
+  // Moves tab's period-over-period cards.
   occPctPrevPeriod: number | null;
   revenuePrevPeriod: number | null;
+  moveInsPrevPeriod: number | null;
+  moveOutsPrevPeriod: number | null;
+  netRentalsPrevPeriod: number | null;
 }

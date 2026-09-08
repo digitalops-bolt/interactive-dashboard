@@ -19,6 +19,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { KpiCard } from "@/components/kpi-card";
 import { RangeFilter } from "@/components/range-filter";
+import { ParkingToggle } from "@/components/parking-toggle";
 import { PortfolioPicker } from "@/components/portfolio-picker";
 import { PerFacilityTable } from "@/components/tables/per-facility-table";
 import { PricingGroupTable } from "@/components/tables/pricing-group-table";
@@ -34,7 +35,13 @@ import {
   getUnitStatus,
 } from "@/lib/queries/portfolio-detail";
 import { currentUser } from "@clerk/nextjs/server";
-import { parseRangeSpec, prevPeriodLabel, rangeLabel } from "@/lib/metrics";
+import {
+  parseParkingSpec,
+  parseRangeSpec,
+  prevPeriodLabel,
+  rangeKeyParts,
+  rangeLabel,
+} from "@/lib/metrics";
 import { AUTH_ENABLED } from "@/lib/auth";
 import { getRole, portfolioAccess } from "@/lib/roles";
 import {
@@ -83,6 +90,7 @@ export default async function PortfolioDetailPage({
     range?: string | string[];
     from?: string | string[];
     to?: string | string[];
+    parking?: string | string[];
   };
 }) {
   // Next 14 delivers dynamic params still percent-encoded ("Bowling%20Green"), so decode
@@ -96,6 +104,7 @@ export default async function PortfolioDetailPage({
   }
   const range = parseRangeSpec(searchParams ?? {});
   const label = rangeLabel(range);
+  const noParking = parseParkingSpec(searchParams ?? {});
 
   const [allNames, user] = await Promise.all([
     getPortfolioNames(),
@@ -108,10 +117,12 @@ export default async function PortfolioDetailPage({
 
   const [kpis, categories, status, facilities, ads, pricingGroups, conversionRows] =
     await Promise.all([
-      getPortfolioKpis(portfolio, range),
+      getPortfolioKpis(portfolio, range, noParking),
+      // Deliberately unfiltered: this is the category breakdown, where Parking is a row of its
+      // own — and it's how we detect whether this portfolio has parking at all.
       getOccupancyByCategory(portfolio, range),
       getUnitStatus(portfolio),
-      getPerFacilityBreakdown(portfolio, range),
+      getPerFacilityBreakdown(portfolio, range, noParking),
       getAdsByType(portfolio, range).catch(() => null),
       getPricingGroupStatus(portfolio, range),
       getConversionsByAction(portfolio, range).catch(() => []),
@@ -128,6 +139,12 @@ export default async function PortfolioDetailPage({
     { label: ppLabel, current, baseline: pp, kind },
     { label: "vs last year", current, baseline: py, kind },
   ];
+
+  // Only 22 of 35 portfolios have parking; hide the toggle where it would do nothing.
+  const hasParking = categories.some((c) => c.category === "Parking" && (c.total ?? 0) > 0);
+  // The toggle sits on the occupancy card alone. Revenue and move flows are facility-grain with
+  // no unit-type dimension, so they always include parking — say so instead of blanking them.
+  const inclParkingNote = noParking ? " · incl. parking" : "";
 
   const stripPrefix = (f: string) =>
     f.startsWith(`${portfolio} - `) ? f.slice(portfolio.length + 3) : f;
@@ -173,6 +190,7 @@ export default async function PortfolioDetailPage({
           title="Unit occupancy"
           value={formatPercent(kpis.occPct)}
           hint="Latest snapshot"
+          control={hasParking ? <ParkingToggle excluded={noParking} /> : undefined}
           comparisons={cmp(
             kpis.occPct,
             "pp",
@@ -183,7 +201,7 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Revenue"
           value={formatCurrency(kpis.revenue)}
-          hint={`Net · ${label}`}
+          hint={`Net · ${label}${inclParkingNote}`}
           comparisons={cmp(
             kpis.revenue,
             "pct",
@@ -194,8 +212,12 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Move-ins"
           value={formatNumber(kpis.moveIns)}
-          hint={`${formatNumber(kpis.onlineMoveIns)} online · ${formatNumber(kpis.phoneMoveIns)} phone`}
+          hint={`${label}${inclParkingNote}`}
           tone="positive"
+          breakdown={[
+            { label: "online", value: formatNumber(kpis.onlineMoveIns) },
+            { label: "phone", value: formatNumber(kpis.phoneMoveIns) },
+          ]}
           comparisons={cmp(
             kpis.moveIns,
             "count",
@@ -206,7 +228,7 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Move-outs"
           value={formatNumber(kpis.moveOuts)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone="negative"
           higherIsBetter={false}
           comparisons={cmp(
@@ -219,7 +241,7 @@ export default async function PortfolioDetailPage({
         <KpiCard
           title="Net rentals"
           value={formatSignedNumber(netRentals)}
-          hint={label}
+          hint={`${label}${inclParkingNote}`}
           tone={netRentals >= 0 ? "positive" : "negative"}
           comparisons={cmp(
             netRentals,
@@ -330,7 +352,8 @@ export default async function PortfolioDetailPage({
           <CardDescription>
             Ad spend &amp; conversions by campaign type for {label.toLowerCase()} ·
             portfolio-level (Google Ads labels target the market, not individual facilities)
-            · filter which conversion actions count — spend stays constant
+            · counts real rentals only by default — add other conversion actions below; spend
+            stays constant either way
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -348,7 +371,10 @@ export default async function PortfolioDetailPage({
             </p>
           ) : (
             <MarketingCard
-              key={`${portfolio}:${range}`}
+              // rangeKeyParts, not `range`: a RangeSpec object stringifies to "[object Object]",
+              // so the key never changed on a range switch and the client component kept its
+              // stale conversion-filter state instead of re-applying the rentals-only default.
+              key={`${portfolio}:${rangeKeyParts(range).join(":")}`}
               spendByChannel={ads}
               conversionRows={conversionRows}
               revenue={kpis.revenue}

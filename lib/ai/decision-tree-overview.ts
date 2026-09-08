@@ -5,18 +5,34 @@ import { unstable_cache } from "next/cache";
 import {
   getPortfolioContext,
   getPortfolioTrends,
+  OCC_FLAT,
+  REV_FLAT,
   type PortfolioContext,
   type PortfolioTrend,
+  type StatusLabel,
   type StatusTone,
 } from "@/lib/queries/decision-tree";
 import { getAdsByPortfolio } from "@/lib/queries/ads-overview";
 import { formatCurrency, formatNumber } from "@/lib/format";
 
 const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-6";
-const MAX_TOKENS = 1500;
-const PROMPT_VERSION = "v1";
+// Raised from 1500: the snapshot-based occupancy trend reacts to the latest month instead of
+// smoothing it away, so noticeably more portfolios now carry a flagged status (~18 of 35 on the
+// current window vs a handful before). At 2-3 sentences each the old ceiling truncated the JSON,
+// which threw in JSON.parse and silently dropped the whole card to the rules-based fallback.
+const MAX_TOKENS = 4000;
+// v2: added the drop-watchdog statuses and the recency signals to the payload + prompt. The
+// narration is cached per calendar month for 35 days, so this bump is required or last month's
+// prose (written against the v1 prompt) is served against the new payload.
+const PROMPT_VERSION = "v2";
 
-const NEEDS_ACTION = new Set(["Declining", "Filling at lower rates", "Higher rate, fewer units"]);
+const NEEDS_ACTION = new Set<StatusLabel>([
+  "Sharp drop",
+  "Declining",
+  "Watch",
+  "Filling at lower rates",
+  "Higher rate, fewer units",
+]);
 const MAX_STABLE = 3; // a few low-growth "Stable" portfolios for context
 
 function aiDisabled(): boolean {
@@ -26,7 +42,7 @@ function aiDisabled(): boolean {
 
 export interface OverviewItem {
   portfolio: string;
-  statusLabel: string;
+  statusLabel: StatusLabel;
   statusTone: StatusTone;
   text: string;
 }
@@ -64,7 +80,17 @@ async function narrate(payload: unknown): Promise<AiResult> {
     "RULES:\n" +
     "- Use ONLY the numbers provided; never invent or recompute figures.\n" +
     "- `occChangePts` and `moveOutChangePct` are already computed — occupancy change is a POINT " +
-    "difference written with % (e.g. -10%); do not convert it.\n" +
+    "difference written with % (e.g. -10%); do not convert it. `occChangePts` compares the latest " +
+    "complete month's occupancy snapshot against the month three earlier.\n" +
+    "- `momDropPts` is the occupancy point change in the LAST month alone (negative = fell) and " +
+    "`unitsLost` is the occupied units lost with it; a status of 'Sharp drop' or 'Watch' was " +
+    "triggered by those two, so lead with them — an acute fall matters more than the slower " +
+    "trend. `drawdownPts` is how far below the window's best month it now sits: context for how " +
+    "much has been given back, not the trigger.\n" +
+    "- `currentOccPct` and `currentNetRentals` are the LIVE current month-to-date figures; use " +
+    "them to say whether the fall is still running or already recovering.\n" +
+    "- Never call a portfolio's occupancy level good or bad in absolute terms — judge the " +
+    "direction and size of the change, since each portfolio has its own baseline.\n" +
     "- Weave in the relevant signals: ad spend & conversions, vacant units / availability, the " +
     "pricing group with the most availability, whether move-outs rose, and any auctions.\n" +
     "- Be specific and actionable (e.g. what to price, where availability is concentrated). No fluff.\n" +
@@ -99,7 +125,22 @@ function factLine(
   ad: { spend: number; conversions: number } | undefined,
 ): string {
   const parts = [`${t.status.label.toLowerCase()}`];
-  if (t.occChange != null) parts.push(`occupancy ${t.occChange > 0 ? "+" : ""}${t.occChange}% (6-mo)`);
+  // Lead with the acute fall when that's what flagged the row — it's the actionable fact.
+  if (
+    (t.status.label === "Sharp drop" || t.status.label === "Watch") &&
+    t.momDropPts != null
+  ) {
+    parts.push(
+      `occupancy ${t.momDropPts > 0 ? "+" : ""}${t.momDropPts}% last month` +
+        (t.unitsLostMoM != null && t.unitsLostMoM > 0 ? ` (${t.unitsLostMoM} units)` : ""),
+    );
+    if (t.drawdownPts != null && t.drawdownPts < 0) {
+      parts.push(`${t.drawdownPts}% off its 6-mo peak`);
+    }
+  } else if (t.occChange != null) {
+    parts.push(`occupancy ${t.occChange > 0 ? "+" : ""}${t.occChange}% (3-mo)`);
+  }
+  if (t.currentOccPct != null) parts.push(`now ${t.currentOccPct}%`);
   if (ctx) parts.push(`${formatNumber(ctx.vacant)} vacant (${ctx.availabilityPct}% avail)`);
   if (ctx?.topAvailGroup)
     parts.push(`most availability: ${ctx.topAvailGroup.group} at ${ctx.topAvailGroup.facility} (${ctx.topAvailGroup.available})`);
@@ -131,8 +172,8 @@ export async function getDecisionTreeOverview(): Promise<DecisionTreeOverview> {
     .filter(
       (t) =>
         t.status.label === "Stable" &&
-        Math.abs(t.occChange ?? 0) < 1.5 &&
-        Math.abs(t.revChange ?? 0) < 3,
+        Math.abs(t.occChange ?? 0) < OCC_FLAT &&
+        Math.abs(t.revChange ?? 0) < REV_FLAT,
     )
     .slice(0, MAX_STABLE);
   const flagged = [...needsAction, ...lowGrowthStable];
@@ -157,6 +198,11 @@ export async function getDecisionTreeOverview(): Promise<DecisionTreeOverview> {
       status: t.status.label,
       occChangePts: t.occChange,
       revChangePct: t.revChange,
+      momDropPts: t.momDropPts,
+      drawdownPts: t.drawdownPts,
+      unitsLost: t.unitsLostMoM,
+      currentOccPct: t.currentOccPct,
+      currentNetRentals: t.currentNetRentals,
       netLastMonth: lastNet,
       moveOutChangePct: moveOutChangePct(t),
       adSpend: ad?.spend ?? null,

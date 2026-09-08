@@ -30,7 +30,8 @@ export function DecisionTreeOverviewCard({ overview }: { overview: DecisionTreeO
       <CardHeader>
         <CardTitle>AI overview · {monthLabel(overview.month)}</CardTitle>
         <CardDescription>
-          Detail on portfolios needing action (and a few low-growth stable ones): ad spend, unit
+          Detail on portfolios needing action — sharp occupancy drops, sustained declines and mixed
+          signals (plus a few low-growth stable ones): the size of the recent fall, ad spend, unit
           availability, pricing-group availability, move-out changes, and auctions.{" "}
           {overview.aiGenerated ? "Refreshed monthly." : "Rules-based (AI unavailable)."}
         </CardDescription>

@@ -3,6 +3,8 @@ import {
   comparisonAnchorDate,
   comparisonPredicate,
   occupancyEndAnchor,
+  parkingKeyParts,
+  parkingPredicate,
   rangePredicate,
   rangeKeyParts,
   rangeParams,
@@ -106,10 +108,12 @@ export async function getPortfolioNames(): Promise<string[]> {
 export async function getPortfolioKpis(
   portfolio: string,
   range: RangeSpec,
+  excludeParking = false,
 ): Promise<PortfolioKpis> {
   // Coverage guards: a baseline window only counts if our data reaches its start.
   const ppStart = windowBounds(range, "prevPeriod").start;
   const pyStart = windowBounds(range, "prevYear").start;
+  const noPark = parkingPredicate(excludeParking);
   // End-of-range occupancy anchor: latest snapshot for presets, the chosen end date for custom.
   const snapAnchor = occupancyEndAnchor(range);
   const ppAnchor = comparisonAnchorDate(snapAnchor, range, "prevPeriod");
@@ -120,6 +124,7 @@ export async function getPortfolioKpis(
     `(SELECT ROUND(SUM(occupied_units)/SUM(total_units)*100, 1)
         FROM \`${A}.occupancy_daily\`
         WHERE portfolio_name = @p
+          ${noPark}
           AND date = (SELECT MAX(date) FROM \`${A}.occupancy_daily\` WHERE date <= ${anchor}))`;
   const flowAgg = (col: string, start: string) =>
     `IF((SELECT MIN(date) FROM \`${A}.facility_daily\`) <= ${start}, SUM(${col}), NULL)`;
@@ -151,6 +156,7 @@ export async function getPortfolioKpis(
        FROM \`${A}.occupancy_daily\`
        WHERE date = (SELECT MAX(date) FROM \`${A}.occupancy_daily\` WHERE date <= ${snapAnchor})
          AND portfolio_name = @p
+         ${noPark}
      ),
      flows AS (
        SELECT SUM(move_ins) AS move_ins, SUM(move_outs) AS move_outs,
@@ -197,8 +203,10 @@ export async function getPortfolioKpis(
             rev_py.revenue AS py_revenue, ${occAt(pyAnchor)} AS py_occ
      FROM occ, flows, rev, flows_pp, flows_py, rev_pp, rev_py`,
     {
-      cacheKey: "pd-kpis",
-      keyParts: [portfolio, ...rangeKeyParts(range)],
+      // v2: occupancy SQL gained the optional parking filter. The SQL text is not part of the
+      // cache key, so this bump is mandatory or prod serves parking-inclusive occupancy.
+      cacheKey: "pd-kpis-v2",
+      keyParts: [portfolio, ...rangeKeyParts(range), ...parkingKeyParts(excludeParking)],
       params: { p: portfolio, ...rangeParams(range) },
     },
   );
@@ -429,8 +437,10 @@ export async function getConversionsByAction(
 export async function getPerFacilityBreakdown(
   portfolio: string,
   range: RangeSpec,
+  excludeParking = false,
 ): Promise<FacilityRow[]> {
   const snapAnchor = occupancyEndAnchor(range);
+  const noPark = parkingPredicate(excludeParking);
   const rows = await cachedQuery<{
     facility: string;
     occupied: number | null;
@@ -451,6 +461,7 @@ export async function getPerFacilityBreakdown(
        FROM \`${A}.occupancy_daily\`
        WHERE date = (SELECT MAX(date) FROM \`${A}.occupancy_daily\` WHERE date <= ${snapAnchor})
          AND portfolio_name = @p
+         ${noPark}
        GROUP BY facility_id
      ),
      flows AS (
@@ -475,8 +486,9 @@ export async function getPerFacilityBreakdown(
     {
       // v2: added `available` — bump the key so prod doesn't serve a pre-shape cached
       // row (missing the field) for up to the 1h revalidate window after deploy.
-      cacheKey: "pd-per-facility-v2",
-      keyParts: [portfolio, ...rangeKeyParts(range)],
+      // v3: occupancy CTE gained the optional parking filter (SQL text isn't part of the key).
+      cacheKey: "pd-per-facility-v3",
+      keyParts: [portfolio, ...rangeKeyParts(range), ...parkingKeyParts(excludeParking)],
       params: { p: portfolio, ...rangeParams(range) },
     },
   );
