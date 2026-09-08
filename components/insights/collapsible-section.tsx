@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import { track } from "@/lib/analytics";
 
 /**
  * Wraps a (server-rendered) card with a per-user hide toggle persisted in localStorage under
@@ -30,6 +31,10 @@ export function CollapsibleSection({
     setHidden((h) => {
       const next = !h;
       localStorage.setItem(storageKey, next ? "1" : "0");
+      // Without this, a user who collapsed a section months ago is indistinguishable from one
+      // who reads it daily: the state lives only in localStorage, invisible to the server and
+      // to PostHog. It's also an interactive control, which the house rule says must emit.
+      track("section_toggled", { section: storageKey, expanded: !next });
       return next;
     });
 

@@ -10,8 +10,8 @@ const API_HOST = process.env.POSTHOG_API_HOST ?? "https://us.posthog.com";
 export const POSTHOG_ADMIN_CONFIGURED = !!(PROJECT_ID && API_KEY);
 
 export interface UsageStats {
-  topPages: { path: string; views: number }[];
-  topEvents: { event: string; count: number }[];
+  topPages: { path: string; views: number; people: number }[];
+  topEvents: { event: string; count: number; people: number }[];
   activeUsers: { last7: number; last30: number };
 }
 
@@ -53,18 +53,29 @@ export async function getUsageStats(opts?: {
 }): Promise<UsageStats | null> {
   if (!POSTHOG_ADMIN_CONFIGURED) return null;
   const uid = safeDistinctId(opts?.distinctId);
-  const userClause = uid ? `AND distinct_id = '${uid}'` : "";
+  // Resolve to the PERSON, not the distinct_id. posthog.identify() only rewrites the distinct_id
+  // from that point on, so events captured before identify land on the anonymous id and are
+  // merged at person level only — filtering on distinct_id systematically undercounts each
+  // user's early-session events, and disagreed with getUsageByUser() below, which is
+  // person-scoped. This keeps the two reconciled.
+  const userClause = uid
+    ? `AND person_id IN (SELECT person_id FROM events WHERE distinct_id = '${uid}')`
+    : "";
   try {
     const [pages, events, active] = await Promise.all([
       hogql(
-        "SELECT properties.$pathname AS path, count() AS views FROM events " +
+        // Collapse the 35 per-portfolio paths into one bucket, or they crowd every low-traffic
+        // tab (/decision-tree, /los) out of the result. `people` answers "how many humans",
+        // which count() alone never could — 200 views can be one person reloading.
+        "SELECT if(properties.$pathname LIKE '/portfolios/%', '/portfolios/[portfolio]', " +
+          "properties.$pathname) AS path, count() AS views, uniq(person_id) AS people FROM events " +
           `WHERE event = '$pageview' AND timestamp > now() - INTERVAL 30 DAY ${userClause} ` +
-          "GROUP BY path ORDER BY views DESC LIMIT 10",
+          "GROUP BY path ORDER BY views DESC LIMIT 25",
       ),
       hogql(
-        "SELECT event, count() AS n FROM events " +
+        "SELECT event, count() AS n, uniq(person_id) AS people FROM events " +
           `WHERE event NOT LIKE '$%' AND timestamp > now() - INTERVAL 30 DAY ${userClause} ` +
-          "GROUP BY event ORDER BY n DESC LIMIT 10",
+          "GROUP BY event ORDER BY n DESC LIMIT 25",
       ),
       hogql(
         "SELECT uniqIf(person_id, timestamp > now() - INTERVAL 7 DAY) AS u7, " +
@@ -72,8 +83,16 @@ export async function getUsageStats(opts?: {
       ),
     ]);
     return {
-      topPages: pages.map((r) => ({ path: String(r[0] ?? "—"), views: Number(r[1] ?? 0) })),
-      topEvents: events.map((r) => ({ event: String(r[0] ?? "—"), count: Number(r[1] ?? 0) })),
+      topPages: pages.map((r) => ({
+        path: String(r[0] ?? "—"),
+        views: Number(r[1] ?? 0),
+        people: Number(r[2] ?? 0),
+      })),
+      topEvents: events.map((r) => ({
+        event: String(r[0] ?? "—"),
+        count: Number(r[1] ?? 0),
+        people: Number(r[2] ?? 0),
+      })),
       activeUsers: { last7: Number(active[0]?.[0] ?? 0), last30: Number(active[0]?.[1] ?? 0) },
     };
   } catch {

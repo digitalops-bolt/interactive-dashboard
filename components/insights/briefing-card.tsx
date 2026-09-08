@@ -242,7 +242,7 @@ export function BriefingCard({
             : "Rules-based summary (AI narration unavailable)."}
         </p>
       </CardContent>
-      <TrackOnView event="ai_briefing_viewed" props={{ range: briefing.rangeLabel, ai: briefing.aiGenerated }} />
+      <TrackOnView event="ai_briefing_viewed" visibleEvent="ai_briefing_visible" props={{ range: briefing.rangeLabel, ai: briefing.aiGenerated }} />
     </Card>
   );
 }

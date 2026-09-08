@@ -6,6 +6,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { TrackOnView } from "@/components/insights/track-view";
 import type { DecisionTreeOverview } from "@/lib/ai/decision-tree-overview";
 import type { StatusTone } from "@/lib/queries/decision-tree";
 
@@ -53,6 +54,13 @@ export function DecisionTreeOverviewCard({ overview }: { overview: DecisionTreeO
             <p className="mt-1 text-sm text-muted-foreground">{it.text}</p>
           </div>
         ))}
+        {/* The monthly AI overview had no view tracking at all, so the surface we were most
+            suspicious about produced no data beyond a raw /decision-tree pageview count. */}
+        <TrackOnView
+          event="ai_decision_tree_overview_viewed"
+          visibleEvent="ai_decision_tree_overview_visible"
+          props={{ month: overview.month, ai: overview.aiGenerated, items: overview.items.length }}
+        />
       </CardContent>
     </Card>
   );
