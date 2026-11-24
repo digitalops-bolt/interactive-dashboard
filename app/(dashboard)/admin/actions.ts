@@ -2,15 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { clerkClient, currentUser } from "@clerk/nextjs/server";
-import { getRole, ROLES, type Role } from "@/lib/roles";
+import { clerkClient } from "@clerk/nextjs/server";
+import { AUTH_ENABLED } from "@/lib/auth";
+import { assertEmployee } from "@/lib/require-employee";
+import { ROLES, type Role } from "@/lib/roles";
 
-// Every action re-verifies the caller is an admin — a non-admin could POST directly.
+// Every action re-verifies the caller is an employee admin — a non-admin could POST directly.
 // Returns the admin's own user so actions can guard against self-targeting.
 async function assertAdmin() {
-  const me = await currentUser();
-  if (getRole(me) !== "admin") throw new Error("Not authorized");
-  return me;
+  // User management needs Clerk; with auth off there is nothing to manage (and no real admin).
+  if (!AUTH_ENABLED) throw new Error("Not authorized");
+  const { user } = await assertEmployee(["admin"]);
+  return user;
 }
 
 function asRole(v: unknown): Role | null {

@@ -10,9 +10,8 @@ import { KpiCard } from "@/components/kpi-card";
 import { MovesTable, type MovesRow } from "@/components/tables/moves-table";
 import { getPortfolioLeaderboard } from "@/lib/queries/overview";
 import { parseRangeSpec, prevPeriodLabel, rangeLabel } from "@/lib/metrics";
-import { AUTH_ENABLED } from "@/lib/auth";
-import { getCurrentUser } from "@/lib/current-user";
-import { getRole, portfolioAccess } from "@/lib/roles";
+import { requireEmployee } from "@/lib/require-employee";
+import { portfolioAccess } from "@/lib/roles";
 import { formatNumber, formatSignedNumber, type DeltaKind } from "@/lib/format";
 
 export const runtime = "nodejs";
@@ -25,12 +24,9 @@ export default async function MovesPage({
   const range = parseRangeSpec(searchParams ?? {});
   const label = rangeLabel(range);
 
-  const [leaderboard, user] = await Promise.all([
-    getPortfolioLeaderboard(range),
-    AUTH_ENABLED ? getCurrentUser() : Promise.resolve(null),
-  ]);
+  const { role } = await requireEmployee();
+  const leaderboard = await getPortfolioLeaderboard(range);
 
-  const role = AUTH_ENABLED ? getRole(user) : "admin";
   const allowed = portfolioAccess(role);
   const visible = allowed
     ? leaderboard.filter((r) => r.isUnmapped || allowed.includes(r.portfolio))

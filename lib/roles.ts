@@ -48,11 +48,13 @@ export function canSeeNav(role: Role | null, href: string): boolean {
 }
 
 /**
- * Portfolio names a role may see. `null` = no restriction (all portfolios).
+ * Portfolio names a role may see. `null` = no restriction (all portfolios); `[]` = nothing.
+ * No role ⇒ nothing (fail closed — never treat a missing role as "see everything").
  * Extend with a per-role allowlist when data-level gating is needed, e.g.:
  *   if (role === "marketing") return ["Elmira", "Ellijay"];
  */
 export function portfolioAccess(role: Role | null): string[] | null {
+  if (!role) return [];
   switch (role) {
     // case "marketing": return ["Elmira", "Ellijay"];
     default:

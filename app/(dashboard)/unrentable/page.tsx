@@ -11,9 +11,8 @@ import {
   getUnrentableByPortfolio,
   getUnrentablePricingGroupBreakdown,
 } from "@/lib/queries/unrentable";
-import { getCurrentUser } from "@/lib/current-user";
-import { AUTH_ENABLED } from "@/lib/auth";
-import { getRole, portfolioAccess } from "@/lib/roles";
+import { requireEmployee } from "@/lib/require-employee";
+import { portfolioAccess } from "@/lib/roles";
 import { formatDate, formatNumber, formatPercent } from "@/lib/format";
 
 export const runtime = "nodejs";
@@ -21,13 +20,12 @@ export const runtime = "nodejs";
 // Snapshot page (no range filter): unrentable inventory is a stock, not a flow, so the
 // page always shows the latest occupancy_daily snapshot with 30-day-ago arrows.
 export default async function UnrentablePage() {
-  const [{ rows, summary }, pricingGroupsByPortfolio, user] = await Promise.all([
+  const { role } = await requireEmployee();
+  const [{ rows, summary }, pricingGroupsByPortfolio] = await Promise.all([
     getUnrentableByPortfolio(),
     getUnrentablePricingGroupBreakdown(),
-    AUTH_ENABLED ? getCurrentUser() : Promise.resolve(null),
   ]);
 
-  const role = AUTH_ENABLED ? getRole(user) : "admin";
   const allowed = portfolioAccess(role);
   const visibleRows = allowed ? rows.filter((r) => allowed.includes(r.portfolio)) : rows;
   // UnrentableLeaderboard is a client component — any prop passed to it serializes into the

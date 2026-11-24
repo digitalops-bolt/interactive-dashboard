@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { clerkClient, currentUser } from "@clerk/nextjs/server";
+import { clerkClient } from "@clerk/nextjs/server";
 import { AUTH_ENABLED } from "@/lib/auth";
+import { assertEmployee } from "@/lib/require-employee";
 import { sanitizePrefs } from "@/lib/briefing-prefs";
 
 /**
@@ -12,7 +13,8 @@ import { sanitizePrefs } from "@/lib/briefing-prefs";
  */
 export async function saveBriefingPrefs(formData: FormData) {
   if (!AUTH_ENABLED) return;
-  const me = await currentUser();
+  // Employees only — server actions are POST endpoints that never pass through the layout.
+  const { user: me } = await assertEmployee();
   if (!me) return;
 
   const prefs = sanitizePrefs({

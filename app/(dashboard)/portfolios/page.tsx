@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { getPortfolioNames } from "@/lib/queries/portfolio-detail";
+import { requireEmployee } from "@/lib/require-employee";
+import { portfolioAccess } from "@/lib/roles";
 
 export const runtime = "nodejs";
 
@@ -15,7 +17,10 @@ export default async function PortfoliosIndexPage({
     to?: string | string[];
   };
 }) {
-  const names = await getPortfolioNames();
+  const { role } = await requireEmployee();
+  const allNames = await getPortfolioNames();
+  const allowed = portfolioAccess(role);
+  const names = allowed ? allNames.filter((n) => allowed.includes(n)) : allNames;
   if (names.length === 0) redirect("/overview");
 
   // Forward the active date selection (range + any custom from/to) to the default portfolio.

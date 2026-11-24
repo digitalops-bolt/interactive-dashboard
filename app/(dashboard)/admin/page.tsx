@@ -1,6 +1,5 @@
-import { redirect } from "next/navigation";
 import { clerkClient } from "@clerk/nextjs/server";
-import { getCurrentUser } from "@/lib/current-user";
+import { requireEmployee } from "@/lib/require-employee";
 import {
   Card,
   CardContent,
@@ -43,10 +42,9 @@ export default async function AdminPage({
 }: {
   searchParams: { user?: string | string[] };
 }) {
-  // The dashboard layout already blocks no-role users; this enforces admin-only.
-  // Keep `me` in scope so the Users table can hide "Remove" on the admin's own row.
-  const me = AUTH_ENABLED ? await getCurrentUser() : null;
-  if (AUTH_ENABLED && getRole(me) !== "admin") redirect("/access-denied");
+  // Admin-only (employee check + role). Keep `me` in scope so the Users table can hide
+  // "Remove" on the admin's own row. `me` is null when auth is off (local dev).
+  const { user: me } = await requireEmployee(["admin"]);
 
   if (!AUTH_ENABLED) {
     return (

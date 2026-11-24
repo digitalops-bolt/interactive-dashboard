@@ -6,7 +6,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { AUTH_ENABLED } from "@/lib/auth";
-import { getCurrentUser } from "@/lib/current-user";
+import { requireEmployee } from "@/lib/require-employee";
 import {
   COMPARE_OPTIONS,
   FOCUS_OPTIONS,
@@ -17,6 +17,7 @@ import { saveBriefingPrefs } from "./actions";
 export const runtime = "nodejs";
 
 export default async function SettingsPage() {
+  const { user: me } = await requireEmployee();
   if (!AUTH_ENABLED) {
     return (
       <div className="mx-auto max-w-3xl space-y-6 p-6">
@@ -31,7 +32,6 @@ export default async function SettingsPage() {
     );
   }
 
-  const me = await getCurrentUser();
   const prefs = getBriefingPrefs(me);
   const focus = new Set(prefs.focus);
 

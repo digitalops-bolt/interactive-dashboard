@@ -20,11 +20,10 @@ import {
 } from "@/lib/queries/overview";
 import { getBriefing } from "@/lib/ai/briefing";
 import { getAdsByPortfolio, getCompanyRentalConversions } from "@/lib/queries/ads-overview";
-import { getCurrentUser } from "@/lib/current-user";
+import { requireEmployee } from "@/lib/require-employee";
 import { parseParkingSpec, parseRangeSpec, prevPeriodLabel, rangeLabel } from "@/lib/metrics";
-import { AUTH_ENABLED } from "@/lib/auth";
 import { getBriefingPrefs } from "@/lib/briefing-prefs";
-import { getRole, portfolioAccess } from "@/lib/roles";
+import { portfolioAccess } from "@/lib/roles";
 import {
   formatCurrency,
   formatDate,
@@ -60,7 +59,10 @@ export default async function OverviewPage({
     : searchParams?.portfolio;
   const activePortfolio = portfolioParam || "all";
 
-  const [kpis, trend, leaderboard, ads, briefing, user, companyRentals] = await Promise.all([
+  // Authorize BEFORE any BigQuery/Claude work runs.
+  const { user, role } = await requireEmployee();
+
+  const [kpis, trend, leaderboard, ads, briefing, companyRentals] = await Promise.all([
     getOverviewKpis(range, noParking),
     getOccupancyTrend(activePortfolio, noParking),
     getPortfolioLeaderboard(range, noParking),
@@ -68,14 +70,12 @@ export default async function OverviewPage({
     // The briefing stays parking-inclusive on purpose: it's cached once per day and shared by
     // everyone, so following the toggle would split that cache and double Claude calls.
     getBriefing(BRIEFING_RANGE),
-    AUTH_ENABLED ? getCurrentUser() : Promise.resolve(null),
     // Rentals-only (PURCHASE) conversions for the Ad-spend card. Defensive catch so a
     // ConversionStats hiccup degrades just this figure, not the whole page.
     getCompanyRentalConversions(range).catch(() => null),
   ]);
 
   // Role-based data gating (no-op until a role gets a portfolio allowlist in lib/roles.ts).
-  const role = AUTH_ENABLED ? getRole(user) : "admin";
   const briefingPrefs = getBriefingPrefs(user);
 
   // Company ad totals for the Ad-spend KPI card, on the SELECTED range (like the other cards).
