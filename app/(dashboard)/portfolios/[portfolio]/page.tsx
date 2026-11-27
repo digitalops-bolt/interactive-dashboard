@@ -34,7 +34,7 @@ import {
   getPricingGroupStatus,
   getUnitStatus,
 } from "@/lib/queries/portfolio-detail";
-import { currentUser } from "@clerk/nextjs/server";
+import { requireEmployee } from "@/lib/require-employee";
 import {
   parseParkingSpec,
   parseRangeSpec,
@@ -42,8 +42,7 @@ import {
   rangeKeyParts,
   rangeLabel,
 } from "@/lib/metrics";
-import { AUTH_ENABLED } from "@/lib/auth";
-import { getRole, portfolioAccess } from "@/lib/roles";
+import { portfolioAccess } from "@/lib/roles";
 import {
   formatCurrency,
   formatDate,
@@ -106,12 +105,10 @@ export default async function PortfolioDetailPage({
   const label = rangeLabel(range);
   const noParking = parseParkingSpec(searchParams ?? {});
 
-  const [allNames, user] = await Promise.all([
-    getPortfolioNames(),
-    AUTH_ENABLED ? currentUser() : Promise.resolve(null),
-  ]);
+  const { role } = await requireEmployee();
+  const allNames = await getPortfolioNames();
   // Role-based data gating (no-op until a role gets a portfolio allowlist in lib/roles.ts).
-  const allowed = portfolioAccess(AUTH_ENABLED ? getRole(user) : "admin");
+  const allowed = portfolioAccess(role);
   const names = allowed ? allNames.filter((n) => allowed.includes(n)) : allNames;
   if (!names.includes(portfolio)) notFound();
 

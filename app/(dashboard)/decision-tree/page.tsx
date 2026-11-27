@@ -1,4 +1,3 @@
-import { redirect } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -6,9 +5,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { AUTH_ENABLED } from "@/lib/auth";
-import { getCurrentUser } from "@/lib/current-user";
-import { getRole } from "@/lib/roles";
+import { requireEmployee } from "@/lib/require-employee";
 import { getPortfolioTrends } from "@/lib/queries/decision-tree";
 import { getDecisionTreeOverview } from "@/lib/ai/decision-tree-overview";
 import { DecisionTreeTable } from "@/components/decision-tree-table";
@@ -18,13 +15,9 @@ import { CollapsibleSection } from "@/components/insights/collapsible-section";
 export const runtime = "nodejs";
 
 export default async function DecisionTreePage() {
-  // Restricted to the digital-ops team (and admin). The dashboard layout only checks "has a
-  // role"; per-route gating is enforced here (mirrors /admin).
-  if (AUTH_ENABLED) {
-    const me = await getCurrentUser();
-    const role = getRole(me);
-    if (role !== "admin" && role !== "digital-ops") redirect("/access-denied");
-  }
+  // Restricted to the digital-ops team (and admin). Middleware only checks "is an employee";
+  // per-route role gating is enforced here (mirrors /admin).
+  await requireEmployee(["admin", "digital-ops"]);
 
   const [trends, overview] = await Promise.all([
     getPortfolioTrends(),
